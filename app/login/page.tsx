@@ -21,6 +21,7 @@ import { TILL_ROLES } from '@/lib/types';
 // front of a queue must never be worth more than one shift's sales.
 
 export default function LoginPage() {
+  const storeName = usePos((s) => s.storeInfo.name);
   const router = useRouter();
   const tillLogin = usePos((s) => s.tillLogin);
   const setTill = usePos((s) => s.setTill);
@@ -66,23 +67,38 @@ export default function LoginPage() {
   useEffect(() => {
     if (pin.length !== 4 || settled.current) return;
     settled.current = true;
-    const staff = tillLogin(pin);
-    if (staff) {
-      router.push('/till');
-      return;
-    }
-    // A real PIN belonging to someone who simply cannot work a till
-    // deserves a useful answer, not "not recognised".
-    const known = STAFF.find((s) => s.pin === pin && s.is_active);
-    setError(
-      known && !TILL_ROLES.includes(known.role)
-        ? 'Stock controllers sign in to the back office, not the till'
-        : 'PIN not recognised'
-    );
-    setTimeout(() => {
-      setPin('');
-      settled.current = false;
-    }, known ? 1600 : 500);
+    let alive = true;
+
+    void (async () => {
+      const staff = await tillLogin(pin);
+      if (!alive) return;
+      if (staff) {
+        router.push('/till');
+        return;
+      }
+      // With a database, the PIN is checked server-side and the app
+      // is told nothing beyond yes or no — so it cannot say "that is
+      // a stock controller's PIN" any more, and should not: that
+      // sentence confirms a guessed PIN is real. The nicer message
+      // survives only in the no-database demo.
+      const known = isSupabaseConfigured
+        ? undefined
+        : STAFF.find((s) => s.pin === pin && s.is_active);
+      setError(
+        known && !TILL_ROLES.includes(known.role)
+          ? 'Stock controllers sign in to the back office, not the till'
+          : 'PIN not recognised'
+      );
+      setTimeout(() => {
+        if (!alive) return;
+        setPin('');
+        settled.current = false;
+      }, known ? 1600 : 500);
+    })();
+
+    return () => {
+      alive = false;
+    };
   }, [pin, tillLogin, router]);
 
   useEffect(() => {
@@ -118,7 +134,7 @@ export default function LoginPage() {
           <div className="inline-flex items-center justify-center w-12 h-12 rounded-xl bg-brand mb-4">
             <Sparkles size={22} className="text-brand-fg" />
           </div>
-          <h1 className="text-lg font-semibold tracking-tight">{STORE.name}</h1>
+          <h1 className="text-lg font-semibold tracking-tight">{storeName}</h1>
           <p className="text-sm text-dim mt-1">Enter your PIN to open the till</p>
         </div>
 

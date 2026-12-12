@@ -29,6 +29,7 @@ import { STORE } from '@/lib/data/seed';
 // ─────────────────────────────────────────────────────────────
 
 export default function OfficeLoginPage() {
+  const storeName = usePos((s) => s.storeInfo.name);
   const router = useRouter();
   const officeLogin = usePos((s) => s.officeLogin);
 
@@ -84,7 +85,7 @@ export default function OfficeLoginPage() {
             <Building2 size={21} className="text-dim" />
           </div>
           <h1 className="text-lg font-semibold tracking-tight">Back office</h1>
-          <p className="text-sm text-dim mt-1">{STORE.name}</p>
+          <p className="text-sm text-dim mt-1">{storeName}</p>
         </div>
 
         <form onSubmit={submit} className="card p-5">
@@ -137,7 +138,15 @@ export default function OfficeLoginPage() {
           Till sign-in
         </Link>
 
-        {/* Demo hint — delete this block before go-live. */}
+        {/* Demo passwords, and ONLY on a build with no database behind
+            it. On a deployed URL with a live Supabase project this was
+            publishing a working admin password to the internet, which
+            is every cost price, margin and setting in the business.
+            "Delete before go-live" is not a safeguard — nobody
+            remembers. So it is wired to the same switch as the till
+            PINs: it appears only when there is nothing real to
+            protect. */}
+        {!isSupabaseConfigured && (
         <div className="mt-5 card p-3">
           <div className="text-2xs uppercase tracking-wider text-faint mb-2">Demo accounts</div>
           <div className="space-y-1 text-2xs text-dim">
@@ -146,6 +155,7 @@ export default function OfficeLoginPage() {
             <div>zanele@glowbeauty.co.za · <span className="text-ink num">stock123</span> — stock only</div>
           </div>
         </div>
+        )}
       </div>
     </div>
   );

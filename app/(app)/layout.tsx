@@ -44,6 +44,7 @@ const NAV: {
 ];
 
 export default function AppLayout({ children }: { children: React.ReactNode }) {
+  const storeName = usePos((s) => s.storeInfo.name);
   const router = useRouter();
   const pathname = usePathname();
   const staff = usePos((s) => s.staff);
@@ -170,7 +171,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
                      flex items-center justify-between gap-3 px-3 sm:px-5"
         >
           <div className="flex items-center gap-2 min-w-0">
-            <span className="font-semibold text-sm truncate hidden sm:block">{STORE.name}</span>
+            <span className="font-semibold text-sm truncate hidden sm:block">{storeName}</span>
             <span className="text-faint hidden sm:inline">·</span>
             {surface === 'till' ? (
               <span className="text-sm text-dim whitespace-nowrap">{till?.name}</span>

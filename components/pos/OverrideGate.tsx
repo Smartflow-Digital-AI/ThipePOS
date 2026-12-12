@@ -73,18 +73,27 @@ export function OverrideGate({
     if (pin.length !== 4 || settled.current) return;
     settled.current = true;
 
-    const result = approveOverride(pin, action, detail);
-    if (result) {
-      onApproved(result);
-      return;
-    }
+    let alive = true;
+    void (async () => {
+      const result = await approveOverride(pin, action, detail);
+      if (!alive) return;
+      if (result) {
+        onApproved(result);
+        return;
+      }
 
-    setError('Not a manager PIN');
-    setTimeout(() => {
-      setPin('');
-      setError('');
-      settled.current = false; // let them try again
-    }, 900);
+      setError('Not a manager PIN');
+      setTimeout(() => {
+        if (!alive) return;
+        setPin('');
+        setError('');
+        settled.current = false; // let them try again
+      }, 900);
+    })();
+
+    return () => {
+      alive = false;
+    };
   }, [pin, approveOverride, action, detail, onApproved]);
 
   useEffect(() => {

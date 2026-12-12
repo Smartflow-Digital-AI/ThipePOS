@@ -1,3 +1,18 @@
+> **ABANDONED — do not follow this.**
+>
+> The Hisense HK718 was dropped in November 2026. Its Windows build (1511,
+> unsupported since 2017) could not run a current browser, and its Cash
+> Drawer port is wired to the mainboard behind a jumper rather than to the
+> printer, so no ESC/POS command could open the drawer.
+>
+> Tills now run on ordinary laptops with an Epson TM-T88V. See
+> `TILL-SETUP.md`.
+>
+> Kept only for the serial-printer notes, which are still correct and still
+> supported by the bridge (`transport: "serial"`).
+
+---
+
 # Hisense HK718 — out of the box to trading
 
 Windows IoT Enterprise LTSB · 14" operator screen · 10" customer screen ·
@@ -83,27 +98,41 @@ node --version
 
 Nothing prints → Node is not on PATH. Close every window and reopen.
 
-### 6. The built-in printer
+### 6. The built-in printer — there is no driver
 
-**Check first — it may already be installed.** `Win + R` → `control printers`.
-If you see a printer named for the Hisense or a generic 80mm thermal, the
-driver is already there.
+The HK718's printer is an **SPRT on an internal COM port**, not USB.
+Device Manager shows `Communications Port (COM1..COM6)` and no printer
+under Print queues. That looks exactly like a missing driver and is not
+one: there is nothing to install, and hunting an SPRT driver is wasted
+time.
 
-If not, it will be on the recovery partition, a bundled USB, or Hisense
-support. Install it, then:
-
-- **Print the driver's own test page.** Printer properties → General → Print
-  Test Page. If this fails, stop — it is the driver, and nothing below helps.
-- **Share it.** Printer properties → **Sharing** → *Change Sharing Options* →
-  tick *Share this printer* → name it exactly `POS80`. No spaces.
-
-Confirm:
+Find the port instead. From the bridge folder:
 
 ```powershell
-Get-Printer | Select-Object Name, Shared, ShareName
+npm run find-printer
 ```
 
-You want `True` and `POS80`.
+It writes a test slip to every COM port at every common baud rate, and
+each slip names the combination that produced it. One will come out.
+
+On the terminal tested, it was **COM4 at 38400**.
+
+Put it in `bridge.config.json`:
+
+```json
+{
+  "transport": "serial",
+  "serial": "COM4",
+  "baud": 38400,
+  "columns": 42
+}
+```
+
+No driver, no printer sharing, no `POS80`.
+
+> If nothing prints from any port, the printer is USB after all — go
+> back to installing a driver and sharing the queue, as in
+> `TILL-SETUP.md`.
 
 ### 7. Cash drawer
 

@@ -23,12 +23,25 @@ export const TILLS: Till[] = [
   { id: '22222222-2222-2222-2222-222222222203', store_id: STORE.id, name: 'Till 3', is_active: true },
 ];
 
+// DEMO DATA ONLY — these never authenticate against a real shop.
+//
+// Anything in this file is compiled into the public JavaScript bundle
+// and readable by anyone who opens the site. These PINs and passwords
+// used to be the shop's actual ones, which meant a cashier could read
+// the manager's PIN from view-source and approve their own refunds.
+//
+// With Supabase configured, tillLogin() and approveOverride() check
+// the database and never consult this array — see lib/store.ts. Real
+// PINs are hashed in Postgres and set by the admin in Settings.
+//
+// They are deliberately different from anything in the live database
+// so this file cannot advertise a working credential again.
 export const STAFF: Staff[] = [
-  { id: '33333333-3333-3333-3333-333333333301', store_id: STORE.id, full_name: 'Karabo Sithole',   role: 'admin',            pin: '9999', email: 'karabo@glowbeauty.co.za', password: 'admin123',   is_active: true },
-  { id: '33333333-3333-3333-3333-333333333302', store_id: STORE.id, full_name: 'Kagiso Modise',    role: 'manager',          pin: '5555', email: 'kagiso@glowbeauty.co.za', password: 'manager123', is_active: true },
-  { id: '33333333-3333-3333-3333-333333333303', store_id: STORE.id, full_name: 'Thandeka Mokoena', role: 'cashier',          pin: '1234', email: '',                        password: '',           is_active: true },
-  { id: '33333333-3333-3333-3333-333333333304', store_id: STORE.id, full_name: 'Sipho Khumalo',    role: 'cashier',          pin: '4321', email: '',                        password: '',           is_active: true },
-  { id: '33333333-3333-3333-3333-333333333305', store_id: STORE.id, full_name: 'Zanele Dube',      role: 'stock_controller', pin: '7777', email: 'zanele@glowbeauty.co.za', password: 'stock123',   is_active: true },
+  { id: '33333333-3333-3333-3333-333333333301', store_id: STORE.id, full_name: 'Karabo Sithole',   role: 'admin',            pin: '1111', email: 'karabo@glowbeauty.co.za', password: 'demo-only',   is_active: true },
+  { id: '33333333-3333-3333-3333-333333333302', store_id: STORE.id, full_name: 'Kagiso Modise',    role: 'manager',          pin: '2222', email: 'kagiso@glowbeauty.co.za', password: 'demo-only', is_active: true },
+  { id: '33333333-3333-3333-3333-333333333303', store_id: STORE.id, full_name: 'Thandeka Mokoena', role: 'cashier',          pin: '3333', email: '',                        password: '',           is_active: true },
+  { id: '33333333-3333-3333-3333-333333333304', store_id: STORE.id, full_name: 'Sipho Khumalo',    role: 'cashier',          pin: '4444', email: '',                        password: '',           is_active: true },
+  { id: '33333333-3333-3333-3333-333333333305', store_id: STORE.id, full_name: 'Zanele Dube',      role: 'stock_controller', pin: '5555', email: 'zanele@glowbeauty.co.za', password: 'demo-only',   is_active: true },
 ];
 
 export const CATEGORIES = ['Hair', 'Nails', 'Cosmetics', 'Skincare', 'Tools'] as const;

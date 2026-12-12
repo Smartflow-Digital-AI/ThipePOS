@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Search, ScanLine, Plus, Minus, Trash2, X, Lock,
-  ShoppingCart, AlertTriangle, ChevronRight,
+  ShoppingCart, AlertTriangle, ChevronRight, Tag,
 } from 'lucide-react';
 import { usePos } from '@/lib/store';
 import { hardware, isMockDevice } from '@/lib/hardware';
@@ -15,6 +15,7 @@ import { MoneyInput } from '@/components/ui/MoneyInput';
 import { CloseTillButton } from '@/components/pos/CloseTill';
 import { LoyaltyCapture } from '@/components/pos/LoyaltyCapture';
 import { CustomerDisplayBridge } from '@/components/pos/CustomerDisplayBridge';
+import { LineDiscount } from '@/components/pos/LineDiscount';
 
 export default function TillPage() {
   const products = usePos((s) => s.products);
@@ -30,6 +31,8 @@ export default function TillPage() {
   const [toast, setToast] = useState<{ text: string; ok: boolean } | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
 
+  // Which line the cashier is discounting, if any.
+  const [discounting, setDiscounting] = useState<string | null>(null);
   const totals = cartTotals(cart);
   const units = cart.reduce((n, l) => n + l.qty, 0);
   const hw = hardware();
@@ -176,8 +179,15 @@ export default function TillPage() {
                         </div>
                       )}
                     </div>
-                    <div className="text-sm font-semibold num whitespace-nowrap">
-                      {money(l.unit_price * l.qty - l.discount)}
+                    <div className="text-right whitespace-nowrap">
+                      <div className="text-sm font-semibold num">
+                        {money(l.unit_price * l.qty - l.discount)}
+                      </div>
+                      {l.discount > 0 && (
+                        <div className="text-2xs text-brand num">
+                          −{money(l.discount)}
+                        </div>
+                      )}
                     </div>
                   </div>
 
@@ -198,8 +208,20 @@ export default function TillPage() {
                       <Plus size={13} />
                     </button>
                     <button
+                      onClick={() => setDiscounting(l.product_id)}
+                      className={`ml-auto w-8 h-8 rounded-lg flex items-center justify-center transition-colors ${
+                        l.discount > 0
+                          ? 'text-brand bg-brand-soft'
+                          : 'text-faint hover:text-ink hover:bg-raised'
+                      }`}
+                      aria-label="Discount this line"
+                      title="Discount"
+                    >
+                      <Tag size={13} />
+                    </button>
+                    <button
                       onClick={() => removeLine(l.product_id)}
-                      className="ml-auto w-8 h-8 rounded-lg flex items-center justify-center
+                      className="w-8 h-8 rounded-lg flex items-center justify-center
                                  text-faint hover:text-bad hover:bg-bad-soft transition-colors"
                       aria-label="Remove line"
                     >
@@ -256,6 +278,10 @@ export default function TillPage() {
       {/* Publishes the basket to the HK718 front screen. Till only:
           the office must not redraw a shopper's display. */}
       <CustomerDisplayBridge />
+      <LineDiscount
+        line={cart.find((l) => l.product_id === discounting) ?? null}
+        onClose={() => setDiscounting(null)}
+      />
       <div className="h-full flex">
       {/* ══ Catalogue ═══════════════════════════════════════════ */}
       <div className="flex-1 flex flex-col min-w-0">

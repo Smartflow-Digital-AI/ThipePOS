@@ -16,6 +16,10 @@
   "_device": "Linux or macOS USB printer.",
   "device": "",
 
+  "_serial": "Integrated POS terminals (Hisense HK718 and similar) wire the printer to an internal COM port. No driver, no sharing. Run: npm run find-printer",
+  "serial": "",
+  "baud": 38400,
+
   "_token": "Must match NEXT_PUBLIC_PRINT_BRIDGE_TOKEN in the app. Stops a stray web page opening the cash drawer.",
   "token": "change-me",
 

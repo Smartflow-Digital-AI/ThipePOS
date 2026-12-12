@@ -1,232 +1,213 @@
-# Setting up a till — do this once per laptop
+# Setting up a till
 
-Three laptops, three printers, three scanners, three drawers. This is the
-same twelve steps three times. Budget **40 minutes for the first**, 15 each
-for the other two.
+One laptop, one Epson TM-T88V, one cash drawer, one scanner.
+About 30 minutes once you have done it before.
 
-Work through one machine completely and sell something on it before you
-unbox the next. Three half-built tills is how you lose a Saturday.
-
----
-
-## Which laptop is which
-
-Decide this before you start and write it on masking tape on each lid.
-The till account is what gives the machine its identity — the app reads
-the till from the account, so **signing in as `till2` makes that laptop
-Till 2**, permanently, with no button to get wrong.
-
-| Laptop | Till account | Becomes |
-|--------|--------------------------------|--------|
-| 1 | `till1@thipeblinggirl.co.za` | Till 1 |
-| 2 | `till2@thipeblinggirl.co.za` | Till 2 |
-| 3 | `till3@thipeblinggirl.co.za` | Till 3 |
-
-Passwords are in `CREDENTIALS.local.md`. **Change them before go-live** —
-they were generated for setup, not for a shop floor.
+Do the **domain** first if you are going to use one, so you set `origins`
+once per till instead of visiting all three again.
 
 ---
 
-## Do these once, before you travel
+## What differs between tills
 
-- [ ] App deployed to Vercel and loading on your own machine
-- [ ] Vercel env vars set (see `DEPLOYING.md`), including
-      `NEXT_PUBLIC_PRINT_BRIDGE_URL` and `NEXT_PUBLIC_PRINT_BRIDGE_TOKEN`
-- [ ] Your Vercel URL added to `origins` in each laptop's `bridge.config.json`
-- [ ] Download the **Epson APD 5.13E** installer once and copy it to a USB
-      stick. Do not plan on the shop's wifi being good enough to pull 71 MB
-      three times.
-- [ ] Download the **Node.js LTS** installer to the same stick (see below)
-- [ ] Copy the `bridge/` folder to the stick
+Almost nothing. Everything below is identical on every machine except:
 
-### Node is a real prerequisite
+| | |
+|---|---|
+| **The till account** | `till1@` / `till2@` / `till3@` — this is what makes the laptop Till 1, 2 or 3 |
+| `columns` in `bridge.config.json` | only if that printer is a different model. The `####` bar on the test slip tells you. |
 
-The print bridge is a Node program. A fresh client laptop will not have
-Node, and without it nothing prints and no drawer opens. Install **Node.js
-LTS** on each laptop from the stick — accept every default, it takes two
-minutes.
-
-> Worth doing later: the bridge can be packaged into a single `.exe` so the
-> client's machines need no Node at all. Not worth it for three laptops you
-> are setting up by hand; very worth it at ten.
+The till account carries a `till_id` claim, so the machine's identity comes
+from the account it signs in with. There is no button for a cashier to get
+wrong.
 
 ---
 
-## Per laptop — twelve steps
+## Before you travel
 
-### Cabling (steps 1–2)
+On a USB stick:
 
-**1. Cable the drawer to the printer, not the laptop.**
-The drawer plugs into the **`DK` port** on the printer — the RJ11 socket
-that looks like a network port. The drawer has no intelligence and no
-connection to the PC; it opens because the printer sends it a pulse.
+- [ ] **Node.js LTS** installer
+- [ ] **Google Chrome** offline installer
+- [ ] **Epson APD** driver (`APD_513_T88V_EWM_e`)
+- [ ] The `bridge` folder from this repo
+- [ ] A spare till roll
 
-**2. Cable the printer to the laptop by USB, and power both on.**
-Printer on *before* you install the driver.
+Written down:
 
-### Printer (steps 3–6)
+- [ ] The till account email + password for this machine (`CREDENTIALS.local.md`)
+- [ ] The app's URL
 
-**3. Install Node.js LTS** from the stick. Defaults are fine.
+Don't plan on downloading 70MB of driver over shop wifi three times.
 
-**4. Install Epson APD 5.13E** from the stick. Right-click → **Run as
-administrator**. It creates a queue called `EPSON TM-T88V Receipt5`.
+---
 
-**5. Print the driver's own test page.**
-`Win + R` → `control printers` → right-click the printer → **Printer
-properties** → **Print Test Page**.
+## 1. Windows basics
 
-Do not skip this. If it fails here it is the driver or the cable, and
-nothing further down this list will help.
+Install **Node LTS** and **Chrome**. Make Chrome the default browser.
 
-**6. Share the printer.**
-Same dialog → **Sharing** tab → *Change Sharing Options* → tick *Share this
-printer* → share name exactly:
-
-```
-POS80
-```
-
-No spaces. The same name on all three laptops is correct — the share is
-local to each machine.
-
-Verify in PowerShell rather than looking for an icon badge:
+Check Node landed, in a **new** PowerShell window:
 
 ```powershell
+node --version
+```
+
+> PowerShell, not Command Prompt. If the prompt does not start with `PS`,
+> type `powershell` and press Enter. Half the errors on this project have
+> been commands typed into the wrong shell.
+
+## 2. Epson driver
+
+Printer plugged in by USB and **powered on first**, then run the APD
+installer **as administrator**.
+
+## 3. Prove the driver on its own
+
+`Win + R` → `control printers` → right-click the Epson → **Printer
+properties** → **Print Test Page**.
+
+Paper out → continue. Nothing → stop. It is the driver or the cable, and
+nothing below this line will help.
+
+## 4. Share the printer
+
+The bridge writes raw bytes to a shared queue, so it needs a share name.
+One command, in an **administrator** PowerShell:
+
+```powershell
+Set-Printer -Name "EPSON TM-T88V Receipt" -Shared $true -ShareName "POS80"
 Get-Printer | Select-Object Name, Shared, ShareName
 ```
 
-You want `True` and `POS80`.
+The Epson row must read `True` and `POS80`. (The queue may be called
+`EPSON TM-T88V Receipt5` if APD 5 was installed — use whichever name
+appears.)
 
-### Bridge (steps 7–9)
+No spaces in the share name. `POS 80` fails with an unhelpful error.
 
-**7. Copy the `bridge` folder** from the stick to the laptop — anywhere;
-the installer moves it to `C:\BeautyPOS\bridge`.
+## 5. Cash drawer
 
-**8. Check `bridge.config.json`** before installing. One line per machine
-is all that changes, and usually nothing does:
+Into the **`DK` port on the printer** — the RJ11 socket on the back of the
+Epson, not on the laptop. The drawer has no intelligence: the printer sends
+it a pulse.
 
-```json
-{
-  "port": 8080,
-  "columns": 42,
-  "transport": "share",
-  "share": "\\\\localhost\\POS80",
-  "token": "<same as NEXT_PUBLIC_PRINT_BRIDGE_TOKEN>",
-  "origins": ["https://thipe-pos.vercel.app"]
-}
-```
+## 6. Install the bridge
 
-`columns` is **42** for the TM-T88V. 48 is the usual figure for 80mm paper
-and it is wrong for this model — every line wraps and amounts split across
-rows. Origins take **no trailing slash**; one will never match.
-
-**9. Run the installer** — right-click the `bridge` folder → *Open in
-Terminal*, then:
+Copy the `bridge` folder off the USB to the Desktop. Open PowerShell **in
+that folder**: click the address bar in Explorer, type `powershell`, Enter.
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\install-windows.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File .\install-windows.ps1
 ```
 
-It checks Node is present, installs to `C:\BeautyPOS\bridge`, verifies the
-printer really is shared under the name in your config, registers a
-Scheduled Task, starts the bridge hidden, and prints a test slip.
+It installs to `C:\BeautyPOS\bridge`, registers a Scheduled Task so the
+bridge starts hidden at every logon and restarts itself if it dies, then
+prints a test slip.
 
-No administrator rights needed. The task runs **as the logged-in user**,
-on purpose: a task running as SYSTEM has no printer connections, and
-`\\localhost\POS80` is a per-user resource.
+> **It will not overwrite an existing `bridge.config.json`.** That protects
+> a working till, but if you are reinstalling over an old setup, delete
+> that file first or you will keep the old settings.
 
-Why a Scheduled Task and not a Startup shortcut: it **restarts the bridge
-if it dies**, and it runs with no console window. A black terminal on a
-shop counter gets closed by someone tidying up, and then nothing prints.
+Give it up to 30 seconds. Cold start through Task Scheduler is not instant.
 
-### Test the hardware (step 10)
+```powershell
+Invoke-RestMethod http://localhost:8080/health
+```
 
-The installer already printed a test slip. If you need another:
+Expect:
 
 ```
+transport : share
+target    : \\localhost\POS80
+columns   : 42
+```
+
+## 7. Prove the hardware
+
+```powershell
 cd C:\BeautyPOS\bridge
-npm run test-print
+node test-print.mjs
 ```
 
-Check the slip:
+- [ ] Slip prints
+- [ ] **Drawer opens**
+- [ ] `####` bar reaches both paper edges (wraps → change `columns`)
 
-- [ ] The `####` bar reaches **both** paper edges. If it wraps, `columns`
-      is wrong.
-- [ ] The **drawer opened**. If the slip printed but the drawer did not,
-      the drawer cable is in the wrong socket — see step 1.
+Then the wear test. **Do this on every printer** — they are second-hand and
+the autocutter is the part that fails:
 
-### Connect the till (step 11)
+```powershell
+node test-print.mjs 25
+```
 
-Open **Chrome** and go to the Vercel URL.
+- [ ] All 25 cut cleanly
+- [ ] No white **vertical** lines through the black block (horizontal gaps
+      between the four bars are normal)
+- [ ] Slip 25 is no fainter than slip 1
 
-> Use Chrome or Edge, not Safari. The page is served over HTTPS and talks
-> to the bridge over `http://localhost`; Chrome and Edge permit that,
-> Safari blocks it.
+## 8. Connect the till
 
-You will get **Connect this till**. Sign in with *that laptop's* till
-account from the table at the top. Done once per machine — the token
-survives reboots and nights with no internet.
+Chrome → the app URL → **Connect this till** → that machine's till account.
 
-The login screen should now show the till name as a fixed label rather than
-three buttons. **If you still see three buttons, you are not connected** —
-the account did not take.
+The login screen must then show the till name as a **fixed label**. If you
+still see three buttons, the account did not connect.
 
-### Sell something (step 12)
+## 9. Sell something real
 
-Scan a product, take cash, complete the sale.
+PIN → open the shift with a float → scan a product → **Pay** → **Cash**.
 
-- [ ] Receipt prints, correctly laid out
-- [ ] Drawer kicks at the moment the sale completes
-- [ ] The slip names the right till
-- [ ] The sale appears on the Overview screen within a few seconds
+- [ ] Receipt prints
+- [ ] Drawer kicks as the sale completes
+- [ ] Slip names the right till
+- [ ] Sale appears on the Overview screen
 
-Then and only then, open the next box.
+## 10. Reboot test
 
----
+Restart, sign in, and sell again **without opening a terminal**. That is
+the only proof the Scheduled Task is doing its job.
 
-## Scanner
-
-No driver, no setup. A USB barcode scanner is a keyboard: it types the
-digits and presses Enter. Plug it in.
-
-If scanning does nothing, the scanner is not sending **Enter** after the
-barcode. Every scanner ships with a configuration sheet of barcodes in the
-box — scan the one for *add Enter / CR suffix*. Keep those sheets; they are
-nearly impossible to find again.
-
-You do not need the cursor to be anywhere in particular. The till captures
-scans wherever focus happens to be and keeps the digits out of whatever
-field is selected.
-
----
-
-## After all three
-
-- [ ] Change all six passwords and all four till PINs (admin is still `9999`)
-- [ ] Fill in the real store name, address, phone and **VAT number** —
-      until then slips print "SALES RECEIPT (not a tax invoice)", on purpose
-- [ ] Load the real products with real barcodes and real cost prices
-- [ ] Put each laptop and its printer on a **UPS**. Load shedding mid-sale
-      is not hypothetical. The app survives it — sales are written locally
-      first — but a till that reboots during a queue still costs you.
-- [ ] Show the manager the cash-up flow and the blind count
+The bridge takes 10–30 seconds after logon to come up. A first sale in that
+window says "Print service is not running" — wait a moment and press **Try
+again**. That is normal, not a fault.
 
 ---
 
 ## When something is wrong
 
-The till shows the bridge's own words, not a status code. Start there.
+The till shows the bridge's own words, not a status code.
 
-| Message on the till | What it means |
+| On the till | Cause |
 |---|---|
-| `Print service is not running on this till` | The bridge window is closed, or Node is not installed |
-| `Bad or missing X-Bridge-Token` | `token` and `NEXT_PUBLIC_PRINT_BRIDGE_TOKEN` differ |
-| `Origin not allowed` | The Vercel URL is missing from `origins` |
-| `Could not write to \\localhost\POS80` | Share name wrong, or has a space |
-| Slip prints, drawer dead | Drawer cable in the wrong socket on the printer |
-| Everything wraps onto two lines | `columns` is 48; it should be 42 |
-| Login shows three till buttons | That machine is not connected to a till account |
-| Scanner types into a field | Not possible since the scan capture was fixed — if it happens, the page is stale, reload |
+| `Print service is not running on this till` | Bridge not started yet, or Node missing |
+| `Bad or missing X-Bridge-Token` | `token` differs between `bridge.config.json` and the Vercel env var |
+| `Origin not allowed` | The app's URL is missing from `origins` — or has a trailing slash, which never matches |
+| `Could not write to \\localhost\POS80` | Share name wrong or has a space |
+| Everything wraps onto two lines | `columns` is wrong — check the `####` bar |
+| Slip prints, drawer dead | Drawer in the wrong socket, or not in the printer's `DK` port |
+| Login shows three till buttons | This machine has not connected a till account |
+| Pages of garbage | Only applies to serial printers — the COM port's baud was changed by something else |
 
-A failed print never fails a sale. The money is recorded first; the till
+A failed print never fails a sale. The money is recorded first, the till
 offers **Try again**, and the slip can be reprinted from Sales.
+
+---
+
+## Changing the app's URL later
+
+When you move to a real domain, every till needs its `origins` updated:
+
+```json
+"origins": [
+  "http://localhost:3000",
+  "https://thipe-pos.vercel.app",
+  "https://your-new-domain"
+]
+```
+
+Keep the old URL in the list during the switchover. Restart the bridge
+afterwards — it reads the config once, at startup:
+
+```powershell
+Stop-ScheduledTask 'BeautyPOS Print Bridge'
+Start-ScheduledTask 'BeautyPOS Print Bridge'
+```

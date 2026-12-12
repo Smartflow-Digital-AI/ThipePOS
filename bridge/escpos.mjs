@@ -36,15 +36,27 @@ const FALLBACK_POLICY = {
 };
 
 function loadPolicy() {
-  try {
-    const here = path.dirname(fileURLToPath(import.meta.url));
-    const raw = fs.readFileSync(path.join(here, '..', 'lib', 'receipt-policy.json'), 'utf8');
-    return { ...FALLBACK_POLICY, ...JSON.parse(raw) };
-  } catch {
-    // The bridge must print even if it was copied somewhere without
-    // the app beside it. Falling back beats refusing to sell.
-    return FALLBACK_POLICY;
+  // Beside the bridge first, then the app's lib/ next door.
+  //
+  // The bridge folder gets copied around on USB sticks and dropped
+  // straight onto C:\ — at which point '../lib' is the root of the
+  // drive, the policy silently falls back to the built-in wording,
+  // and the paper slip starts disagreeing with the on-screen receipt
+  // about the return window. Keeping a copy inside the folder makes
+  // it portable.
+  const here = path.dirname(fileURLToPath(import.meta.url));
+  for (const candidate of [
+    path.join(here, 'receipt-policy.json'),
+    path.join(here, '..', 'lib', 'receipt-policy.json'),
+  ]) {
+    try {
+      return { ...FALLBACK_POLICY, ...JSON.parse(fs.readFileSync(candidate, 'utf8')) };
+    } catch {
+      /* try the next one */
+    }
   }
+  // Must still print. Falling back beats refusing to sell.
+  return FALLBACK_POLICY;
 }
 
 export const POLICY = loadPolicy();

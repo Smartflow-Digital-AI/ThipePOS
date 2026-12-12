@@ -130,6 +130,7 @@ function ReturnBuilder({ sale, onBack }: { sale: Sale; onBack: () => void }) {
   const [cond, setCond] = useState<Record<string, Condition>>({});
   const [reason, setReason] = useState<string>(RETURN_REASONS[0]);
   const [method, setMethod] = useState<RefundMethod>('cash');
+  const storeInfo = usePos((st) => st.storeInfo);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   // Hardware trouble after the refund is recorded: reported, not fatal.
@@ -200,10 +201,10 @@ function ReturnBuilder({ sale, onBack }: { sale: Sale; onBack: () => void }) {
       r.method === 'store_credit' ? 'Store credit'
       : r.method === 'card' ? `Card ${cardPayment?.card_last4 ? '••••' + cardPayment.card_last4 : ''}`.trim()
       : 'Cash',
-    store_name: STORE.name,
-    store_address: STORE.address,
-    store_phone: STORE.phone,
-    vat_number: STORE.vat_number,
+    store_name: storeInfo.name,
+    store_address: storeInfo.address,
+    store_phone: storeInfo.phone,
+    vat_number: storeInfo.vat_number,
     sale_number: r.refund_number,
     till_name: TILLS.find((t) => t.id === r.till_id)?.name ?? 'Till',
     cashier_name: r.staff_name,

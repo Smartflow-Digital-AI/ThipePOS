@@ -8,7 +8,8 @@
   "scripts": {
     "start": "node print-bridge.mjs",
     "test-print": "node test-print.mjs",
-    "burn-in": "node test-print.mjs 25"
+    "burn-in": "node test-print.mjs 25",
+    "find-printer": "node serial-test.mjs"
   },
   "engines": {
     "node": ">=18"

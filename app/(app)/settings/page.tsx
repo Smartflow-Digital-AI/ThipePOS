@@ -6,7 +6,10 @@ import { usePos } from '@/lib/store';
 import { hardware, isMock, isMockDevice, type DeviceKind } from '@/lib/hardware';
 import { Page } from '@/components/ui/Page';
 import { ThemeToggle } from '@/components/ui/ThemeToggle';
-import { STORE, TILLS, STAFF } from '@/lib/data/seed';
+import { TILLS } from '@/lib/data/seed';
+import { StoreDetailsForm } from '@/components/settings/StoreDetailsForm';
+import { StaffManager } from '@/components/settings/StaffManager';
+import policy from '@/lib/receipt-policy.json';
 import { money } from '@/lib/types';
 
 export default function SettingsPage() {
@@ -18,6 +21,11 @@ export default function SettingsPage() {
   const setLowStockThreshold = usePos((s) => s.setLowStockThreshold);
   const products = usePos((s) => s.products);
   const [confirmReset, setConfirmReset] = useState(false);
+  // Only the owner changes shop details or staff. The database
+  // enforces this too — this just avoids showing controls that
+  // would fail.
+  const isAdmin = usePos((s) => s.staff?.role) === 'admin';
+  const storeName = usePos((s) => s.storeInfo.name);
   const hw = hardware();
 
   const devices: { kind: DeviceKind; name: string; driver: string; note?: string }[] = [
@@ -103,42 +111,20 @@ export default function SettingsPage() {
         </div>
       </div>
 
+      <StoreDetailsForm canEdit={isAdmin} />
+      <StaffManager canEdit={isAdmin} />
+
       <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
-        {/* Store */}
+        {/* Tills */}
         <div className="card p-4 sm:p-5">
           <div className="flex items-center gap-2.5 mb-4">
             <StoreIcon size={17} className="text-dim" />
-            <span className="font-medium">Store</span>
+            <span className="font-medium">Tills and tax</span>
           </div>
           <dl className="space-y-3 text-sm">
-            <Field label="Name" value={STORE.name} />
-            <Field label="Address" value={STORE.address} />
-            <Field label="Phone" value={STORE.phone} />
-            <Field label="VAT number" value={STORE.vat_number} />
-            <Field label="VAT rate" value="15% (inclusive pricing)" />
             <Field label="Tills" value={TILLS.map((t) => t.name).join(', ')} />
+            <Field label="VAT rate" value={`${policy.vatRatePct}% (inclusive pricing)`} />
           </dl>
-        </div>
-
-        {/* Staff */}
-        <div className="card overflow-hidden">
-          <div className="flex items-center gap-2.5 px-5 py-4 border-b border-line">
-            <Users size={17} className="text-dim" />
-            <span className="font-medium">Staff</span>
-          </div>
-          <div className="divide-y divide-lineSoft">
-            {STAFF.map((s) => (
-              <div key={s.id} className="flex items-center justify-between px-5 py-3">
-                <div>
-                  <div className="text-sm">{s.full_name}</div>
-                  <div className="text-2xs text-dim capitalize">
-                    {s.role.replace('_', ' ')}
-                  </div>
-                </div>
-                <span className="chip-mute">Active</span>
-              </div>
-            ))}
-          </div>
         </div>
 
         {/* Receipt */}
@@ -148,9 +134,12 @@ export default function SettingsPage() {
             <span className="font-medium">Receipt</span>
           </div>
           <dl className="space-y-3 text-sm">
-            <Field label="Width" value="80mm thermal" />
-            <Field label="Footer" value="Thank you for shopping at Glow Beauty Supply!" />
-            <Field label="Return window" value="7 days, unopened, with slip" />
+            <Field label="Width" value="80mm thermal, 42 columns" />
+            <Field label="Footer" value={`${policy.thankYou} ${storeName}`} />
+            <Field
+              label="Return window"
+              value={policy.returnLine.replace('{days}', String(policy.returnDays))}
+            />
           </dl>
         </div>
 

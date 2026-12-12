@@ -46,6 +46,24 @@ Printer properties → Sharing → *Share this printer*, name it `POS80`
 { "transport": "device", "device": "/dev/usb/lp0" }
 ```
 
+**Built into a POS terminal** (Hisense HK718 and similar). These wire the
+printer to an internal COM port, so Device Manager shows
+`Communications Port (COM1..COM6)` and no printer at all. That looks like a
+missing driver and is not one — there is nothing to install.
+
+Find the port:
+
+```
+npm run find-printer
+```
+
+It prints a slip from every port and baud it can open, each naming itself.
+Put the one that came out in the config:
+
+```json
+{ "transport": "serial", "serial": "COM4", "baud": 38400 }
+```
+
 ### 2. Install it
 
 ```powershell
@@ -120,6 +138,9 @@ status code, so start there. Then:
 | `refused the connection` | wrong IP, or port 9100 is not the raw-print port |
 | `Could not write to \\localhost\...` | share name wrong, or has a space in it |
 | `No permission to write to /dev/...` | add the user to the `lp` group |
+| `COM4 is in use by another program` | another POS or a terminal window is holding the port |
+| `Could not configure COM4` | wrong port — run `npm run find-printer` |
+| Serial prints garbage | wrong baud rate; try 115200, 38400, 19200, 9600 |
 
 A failed print never fails a sale. The sale is recorded first; the
 till offers **Try again**, and the slip can be reprinted later from

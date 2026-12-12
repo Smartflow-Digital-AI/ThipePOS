@@ -16,6 +16,7 @@ import {
   normalisePhone, pointsFor, POINTS_PER_VOUCHER, VOUCHER_RAND_PER_REDEMPTION,
 } from '@/lib/types';
 import { PRODUCTS, STORE, TILLS, STAFF } from '@/lib/data/seed';
+import { verifyPin, type StoreDetails } from '@/lib/supabase/admin';
 import { buildDemo } from '@/lib/data/demo';
 import { isSupabaseConfigured } from '@/lib/supabase/client';
 
@@ -71,7 +72,7 @@ interface PosState {
 
   // ── actions: auth & till ──
   /** PIN at the counter. Opens a TILL session only. */
-  tillLogin: (pin: string) => Staff | null;
+  tillLogin: (pin: string) => Promise<Staff | null>;
   /** Email + password from a laptop. Opens an OFFICE session only. */
   /**
    * `trusted` means Supabase Auth has ALREADY verified this person and
@@ -83,7 +84,7 @@ interface PosState {
   logout: () => void;
 
   /** A manager approves ONE action. Does NOT change who is signed in. */
-  approveOverride: (pin: string, action: string, detail: string) => Override | null;
+  approveOverride: (pin: string, action: string, detail: string) => Promise<Override | null>;
   markOverridesSynced: (ids: string[]) => void;
   setTill: (tillId: string) => void;
   openTill: (floatCents: number) => void;
@@ -197,6 +198,39 @@ interface PosState {
   setCatalogue: (products: Product[]) => void;
   /** When the catalogue last came from the server. */
   catalogueSyncedAt: string | null;
+
+  /**
+   * The shop's own details, as they appear on a receipt.
+   *
+   * These used to be a compiled constant, so changing the VAT number
+   * meant a redeploy. They now come from the database and the admin
+   * edits them in Settings. The compiled STORE is only the starting
+   * value, for a first run and for the no-database demo.
+   */
+  storeInfo: StoreDetails;
+  setStoreInfo: (d: StoreDetails) => void;
+}
+
+
+/**
+ * A verified identity, as a local Staff row.
+ *
+ * The database returns only id, name and role — never a PIN, never a
+ * password, because neither has any business crossing the wire. The
+ * blank fields here are the point: nothing secret is reconstructed
+ * client-side.
+ */
+function staffFromIdentity(i: { id: string; full_name: string; role: Role }): Staff {
+  return {
+    id: i.id,
+    store_id: STORE.id,
+    full_name: i.full_name,
+    role: i.role,
+    pin: '',
+    email: '',
+    password: '',
+    is_active: true,
+  };
 }
 
 const nowIso = () => new Date().toISOString();
@@ -415,6 +449,14 @@ export const usePos = create<PosState>()(
       logins: [],
       catalogueSyncedAt: null,
       demoSeeded: false,
+      storeInfo: {
+        name: STORE.name,
+        address: STORE.address,
+        phone: STORE.phone,
+        vat_number: STORE.vat_number,
+      },
+
+      setStoreInfo: (d) => set({ storeInfo: d }),
 
       // ── ALERTS ───────────────────────────────────────────────
       setLowStockThreshold: (n) =>
@@ -628,10 +670,32 @@ export const usePos = create<PosState>()(
         }),
 
       // ─────────────────────────────────────────────────────────────
-      tillLogin: (pin) => {
-        const found = STAFF.find(
-          (s) => s.pin === pin && s.is_active && TILL_ROLES.includes(s.role)
-        );
+      tillLogin: async (pin) => {
+        // The database is the authority whenever there is one.
+        //
+        // This used to compare against the compiled STAFF array, which
+        // meant every PIN shipped inside the public JavaScript bundle
+        // — a cashier who viewed source could read the manager's PIN
+        // and then approve their own discounts. The seed compare below
+        // survives only for the no-database demo, and is deliberately
+        // unreachable once Supabase is configured: falling back to it
+        // would leave those bundled PINs working as a back door on a
+        // deployed shop.
+        let found: Staff | null = null;
+
+        if (isSupabaseConfigured) {
+          const id = await verifyPin(pin);
+          if (id === undefined) return null; // cannot reach the database
+          if (id === null) return null;      // wrong PIN
+          if (!TILL_ROLES.includes(id.role)) return null;
+          found = staffFromIdentity(id);
+        } else {
+          found =
+            STAFF.find(
+              (s) => s.pin === pin && s.is_active && TILL_ROLES.includes(s.role)
+            ) ?? null;
+        }
+
         if (!found) return null;
         set((st) => ({
           staff: found,
@@ -675,11 +739,27 @@ export const usePos = create<PosState>()(
       // type their PIN, the one action goes through, and the cashier is
       // still the cashier. That is the whole point — and it is why the
       // override is written down.
-      approveOverride: (pin, action, detail) => {
+      approveOverride: async (pin, action, detail) => {
         const { staff, session, tillId, overrides } = get();
-        const approver = STAFF.find(
-          (s) => s.pin === pin && s.is_active && OVERRIDE_ROLES.includes(s.role)
-        );
+
+        // Same reasoning as tillLogin, and this one matters more: an
+        // override is a manager letting a cashier do something the
+        // rules forbid. If the PIN that authorises it is readable in
+        // the bundle, the control is theatre.
+        let approver: Staff | null = null;
+
+        if (isSupabaseConfigured) {
+          const id = await verifyPin(pin);
+          if (!id) return null;
+          if (!OVERRIDE_ROLES.includes(id.role)) return null;
+          approver = staffFromIdentity(id);
+        } else {
+          approver =
+            STAFF.find(
+              (s) => s.pin === pin && s.is_active && OVERRIDE_ROLES.includes(s.role)
+            ) ?? null;
+        }
+
         if (!approver) return null;
 
         const record: Override = {
@@ -1363,6 +1443,7 @@ export const usePos = create<PosState>()(
         loyaltyLedger: s.loyaltyLedger,
         logins: s.logins,
         catalogueSyncedAt: s.catalogueSyncedAt,
+        storeInfo: s.storeInfo,
         demoSeeded: s.demoSeeded,
       }),
     }

@@ -27,6 +27,7 @@ export function releasePaidScreen(): void {
 
 export function CustomerDisplayBridge() {
   const cart = usePos((s) => s.cart);
+  const storeInfo = usePos((s) => s.storeInfo);
   const latest = useRef<DisplayState | null>(null);
 
   useEffect(() => {
@@ -40,7 +41,7 @@ export function CustomerDisplayBridge() {
 
     const state: DisplayState = {
       phase: cart.length === 0 ? 'idle' : 'selling',
-      store_name: STORE.name,
+      store_name: storeInfo.name,
       lines: cart.map((l) => ({
         name: `${l.name} ${l.variant}`.trim(),
         qty: l.qty,
@@ -55,13 +56,13 @@ export function CustomerDisplayBridge() {
 
     latest.current = state;
     publish(state);
-  }, [cart]);
+  }, [cart, storeInfo]);
 
   // A display window opened after the till has nothing to show until
   // the next scan. It asks on startup; this answers.
   useEffect(() => onHello(() => latest.current ?? {
     phase: 'idle',
-    store_name: STORE.name,
+    store_name: usePos.getState().storeInfo.name,
     lines: [],
     subtotal: 0,
     discount_total: 0,

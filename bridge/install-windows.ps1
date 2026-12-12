@@ -52,7 +52,7 @@ if ($Source -ieq $Target) {
   New-Item -ItemType Directory -Force -Path $Target | Out-Null
   # bridge.config.json is per-machine. Never clobber one that is
   # already configured and working.
-  foreach ($f in @('print-bridge.mjs','escpos.mjs','test-print.mjs','start-bridge.bat','start-bridge-hidden.vbs','package.json','README.md')) {
+  foreach ($f in @('print-bridge.mjs','escpos.mjs','test-print.mjs','serial-test.mjs','start-bridge.bat','start-bridge-hidden.vbs','start-pos-screens.bat','package.json','README.md','receipt-policy.json')) {
     if (Test-Path (Join-Path $Source $f)) {
       Copy-Item (Join-Path $Source $f) $Target -Force
     }
@@ -148,19 +148,29 @@ Get-CimInstance Win32_Process -Filter "Name='node.exe'" |
 Start-ScheduledTask -TaskName $TaskName
 $port = if ($cfg.port) { $cfg.port } else { 8080 }
 
+# Task Scheduler launching wscript -> cmd -> node is not instant, and
+# on a cold machine with antivirus inspecting each one it can take
+# well over ten seconds. The old window was ~10s, which declared a
+# perfectly healthy bridge dead and sent people debugging nothing.
 $health = $null
-foreach ($i in 1..15) {
-  Start-Sleep -Milliseconds 700
+foreach ($i in 1..40) {
+  Start-Sleep -Milliseconds 750
   try { $health = Invoke-RestMethod "http://localhost:$port/health" -TimeoutSec 2; break } catch { }
+  if ($i -eq 8)  { Write-Host '    still starting...' -ForegroundColor DarkGray }
+  if ($i -eq 24) { Write-Host '    still starting (cold start can be slow)...' -ForegroundColor DarkGray }
 }
 if (-not $health) {
-  Die @"
-The bridge did not answer on port $port.
-
-Check $Target\bridge.log for the reason. Common causes:
-  - another program already using port $port
-  - Node installed but not on PATH for this user
-"@
+  Warn "The bridge has not answered on port $port after 30 seconds."
+  Warn ""
+  Warn "It may still be starting. Check it yourself in a moment:"
+  Warn "    Invoke-RestMethod http://localhost:$port/health"
+  Warn ""
+  Warn "If it never answers, $Target\bridge.log has the reason. Usual causes:"
+  Warn "  - another program already using port $port"
+  Warn "  - Node not on PATH for this user"
+  Warn ""
+  Warn "The task is installed either way, so this is not a failed install."
+  exit 0
 }
 Ok "Answering on http://localhost:$port  ->  $($health.target)"
 

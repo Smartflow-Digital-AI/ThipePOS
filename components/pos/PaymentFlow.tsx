@@ -30,6 +30,9 @@ export function PaymentFlow({ open, onClose }: { open: boolean; onClose: () => v
   const totals = cartTotals(cart);
   const hw = hardware();
 
+  // Receipt details come from the database, not the bundle — the
+  // admin edits them in Settings and every till picks them up.
+  const storeInfo = usePos((s) => s.storeInfo);
   const [step, setStep] = useState<Step>('method');
   const [cashCents, setCashCents] = useState(0);
   const [confirmOver, setConfirmOver] = useState(false);
@@ -125,7 +128,7 @@ export function PaymentFlow({ open, onClose }: { open: boolean; onClose: () => v
       holdPaidScreen();
       publish({
         phase: 'paid',
-        store_name: STORE.name,
+        store_name: storeInfo.name,
         lines: s.lines.map((l) => ({
           name: `${l.name} ${l.variant}`.trim(),
           qty: l.qty,
@@ -273,10 +276,10 @@ export function PaymentFlow({ open, onClose }: { open: boolean; onClose: () => v
   };
 
   const toReceipt = (s: Sale): ReceiptData => ({
-    store_name: STORE.name,
-    store_address: STORE.address,
-    store_phone: STORE.phone,
-    vat_number: STORE.vat_number,
+    store_name: storeInfo.name,
+    store_address: storeInfo.address,
+    store_phone: storeInfo.phone,
+    vat_number: storeInfo.vat_number,
     sale_number: s.sale_number,
     till_name: TILLS.find((t) => t.id === tillId)?.name ?? 'Till',
     cashier_name: s.cashier_name,

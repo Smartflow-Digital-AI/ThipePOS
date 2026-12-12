@@ -57,6 +57,8 @@ function loadConfig() {
     printerPort: Number(env.PRINTER_PORT ?? file.printerPort ?? 9100),
     share: env.PRINTER_SHARE ?? file.share ?? '',
     device: env.PRINTER_DEVICE ?? file.device ?? '',
+    serial: env.PRINTER_SERIAL ?? file.serial ?? '',
+    baud: Number(env.PRINTER_BAUD ?? file.baud ?? 38400),
     columns: Number(env.BRIDGE_COLUMNS ?? file.columns ?? COLUMNS_80MM),
     token: env.BRIDGE_TOKEN ?? file.token ?? '',
     origins: env.BRIDGE_ORIGINS
@@ -65,7 +67,7 @@ function loadConfig() {
   };
 
   if (cfg.transport === 'auto') {
-    cfg.transport = cfg.host ? 'tcp' : cfg.share ? 'share' : cfg.device ? 'device' : '';
+    cfg.transport = cfg.host ? 'tcp' : cfg.serial ? 'serial' : cfg.share ? 'share' : cfg.device ? 'device' : '';
   }
   return cfg;
 }
@@ -76,6 +78,7 @@ function target() {
   if (cfg.transport === 'tcp') return `${cfg.host}:${cfg.printerPort}`;
   if (cfg.transport === 'share') return cfg.share;
   if (cfg.transport === 'device') return cfg.device;
+  if (cfg.transport === 'serial') return `${cfg.serial} @ ${cfg.baud} baud`;
   return '(not configured)';
 }
 
@@ -152,12 +155,90 @@ function sendDevice(buf) {
   });
 }
 
+// ─── SERIAL ───────────────────────────────────────────────────────
+// Integrated terminals (the Hisense HK718 among them) wire the
+// receipt printer to an internal COM port rather than USB. There is
+// no driver to install and no printer to share — the port is already
+// there, and whatever you write to it goes to the print head.
+//
+// Two Windows details decide whether this works:
+//
+//   1. A COM port defaults to 9600 baud. Anything sent before the
+//      port is configured arrives as garbage, which looks exactly
+//      like a dead printer. `mode` sets it, once per run.
+//
+//   2. The port is opened with 'a', not the default 'w'. 'w' asks
+//      Windows to truncate the file first, and a COM port cannot be
+//      truncated — the write fails with a misleading error.
+
+function configureSerial() {
+  return new Promise((resolve, reject) => {
+    execFile(
+      'cmd',
+      ['/c', 'mode', `${cfg.serial}:`, `BAUD=${cfg.baud}`, 'PARITY=n', 'DATA=8',
+       'STOP=1', 'xon=off', 'octs=off', 'odsr=off', 'idsr=off',
+       'dtr=on', 'rts=on', 'to=off'],
+      { windowsHide: true, timeout: 10000 },
+      (err, stdout, stderr) => {
+        if (err) {
+          return reject(
+            new Error(
+              `Could not configure ${cfg.serial} at ${cfg.baud} baud. ` +
+                `Check the port exists in Device Manager under Ports (COM & LPT). ` +
+                `${(stderr || stdout || err.message).trim()}`
+            )
+          );
+        }
+        resolve();
+      }
+    );
+  });
+}
+
+function writeSerial(buf) {
+  return new Promise((resolve, reject) => {
+    fs.open(`\\\\.\\${cfg.serial}`, 'a', (e, fd) => {
+      if (e) {
+        return reject(
+          new Error(
+            e.code === 'EBUSY' || e.code === 'EACCES'
+              ? `${cfg.serial} is in use by another program. Close any other POS software or terminal window holding it.`
+              : `Could not open ${cfg.serial}: ${e.message}`
+          )
+        );
+      }
+      fs.write(fd, buf, 0, buf.length, null, (werr) => {
+        fs.close(fd, () => {});
+        if (werr) return reject(new Error(`Write to ${cfg.serial} failed: ${werr.message}`));
+        resolve();
+      });
+    });
+  });
+}
+
+async function sendSerial(buf) {
+  // `mode` runs before EVERY job, not once per process.
+  //
+  // A COM port's baud rate is machine-wide state, and anything else
+  // that opens it can change it: a diagnostic script, another POS
+  // program, a vendor utility. Caching "already configured" meant the
+  // bridge kept writing 38400 data to a port something else had left
+  // at 9600 — which prints pages of garbage and reads as a dead
+  // printer rather than a settings problem. It cost an evening.
+  //
+  // The cost is one short-lived subprocess per receipt. A till prints
+  // a few times a minute; this is not a hot path.
+  await configureSerial();
+  await writeSerial(buf);
+}
+
 function sendRaw(buf) {
   if (cfg.transport === 'tcp') return sendTcp(buf);
   if (cfg.transport === 'share') return sendShare(buf);
   if (cfg.transport === 'device') return sendDevice(buf);
+  if (cfg.transport === 'serial') return sendSerial(buf);
   return Promise.reject(
-    new Error('No printer configured. Set transport and host/share/device in bridge.config.json.')
+    new Error('No printer configured. Set transport and host/share/device/serial in bridge.config.json.')
   );
 }
 
@@ -213,7 +294,7 @@ function readBody(req, limit = 512 * 1024) {
   });
 }
 
-const server = http.createServer(async (req, res) => {
+const handler = async (req, res) => {
   const originAllowed = cors(req, res);
 
   if (req.method === 'OPTIONS') { res.writeHead(originAllowed ? 204 : 403).end(); return; }
@@ -296,19 +377,35 @@ const server = http.createServer(async (req, res) => {
     console.error(`[bridge] ${e.message}`);
     return json(res, 502, { ok: false, error: e.message });
   }
-});
+};
 
 // Bound to loopback on purpose: the till's browser is on this machine,
 // so nothing else on the shop network should be able to reach the
 // drawer. Set BRIDGE_BIND=0.0.0.0 only if a second till must share
 // this printer, and understand that you are opening the drawer to the
 // whole LAN when you do.
-const BIND = process.env.BRIDGE_BIND ?? '127.0.0.1';
+// ─── LISTENERS ────────────────────────────────────────────────────
+// Both loopback addresses, not 0.0.0.0.
+//
+// Windows resolves `localhost` to ::1 before 127.0.0.1. A bridge
+// bound only to IPv4 is therefore unreachable at http://localhost —
+// which is precisely the URL the till, the installer and
+// test-print.mjs all use. It starts, logs a healthy banner, and
+// every client reports "not running".
+//
+// Binding 0.0.0.0 would fix it and also expose the cash drawer to
+// the shop network. Two loopback listeners keep it local.
+const BINDS = process.env.BRIDGE_BIND
+  ? [process.env.BRIDGE_BIND]
+  : ['127.0.0.1', '::1'];
 
-server.listen(cfg.port, BIND, () => {
+let announced = false;
+function banner(addrs) {
+  if (announced) return;
+  announced = true;
   console.log('─────────────────────────────────────────────');
   console.log(' BeautyPOS print bridge');
-  console.log(`  listening  http://${BIND}:${cfg.port}`);
+  console.log(`  listening  http://localhost:${cfg.port}  (${addrs.join(', ')})`);
   console.log(`  transport  ${cfg.transport || 'NOT CONFIGURED'}`);
   console.log(`  printer    ${target()}`);
   console.log(`  paper      ${cfg.columns} columns`);
@@ -322,12 +419,37 @@ server.listen(cfg.port, BIND, () => {
     console.log(' Test it:  curl -X POST http://localhost:' +
       cfg.port + '/print -H "Content-Type: application/json" -d "{\\"type\\":\\"test\\"}"');
   }
-});
+}
 
-server.on('error', (e) => {
-  if (e.code === 'EADDRINUSE') {
-    console.error(`[bridge] Port ${cfg.port} is already in use — the bridge may already be running.`);
-    process.exit(1);
-  }
-  throw e;
-});
+const bound = [];
+let settled = 0;
+
+for (const addr of BINDS) {
+  const s = http.createServer(handler);
+
+  s.on('error', (e) => {
+    settled++;
+    if (e.code === 'EADDRINUSE') {
+      console.error(`[bridge] Port ${cfg.port} is already in use on ${addr} — the bridge may already be running.`);
+      process.exit(1);
+    }
+    // A machine with IPv6 switched off simply has no ::1. Not fatal:
+    // one working loopback is enough.
+    if (e.code === 'EADDRNOTAVAIL' || e.code === 'EAFNOSUPPORT') {
+      console.log(`[bridge] ${addr} unavailable on this machine, skipping`);
+      if (settled === BINDS.length && bound.length === 0) {
+        console.error('[bridge] Could not listen on any loopback address.');
+        process.exit(1);
+      }
+      if (settled === BINDS.length) banner(bound);
+      return;
+    }
+    throw e;
+  });
+
+  s.listen(cfg.port, addr, () => {
+    settled++;
+    bound.push(addr);
+    if (settled === BINDS.length) banner(bound);
+  });
+}
