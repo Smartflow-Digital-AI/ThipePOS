@@ -41,7 +41,7 @@ export const STAFF: Staff[] = [
   { id: '33333333-3333-3333-3333-333333333302', store_id: STORE.id, full_name: 'Kagiso Modise',    role: 'manager',          pin: '2222', email: 'kagiso@glowbeauty.co.za', password: 'demo-only', is_active: true },
   { id: '33333333-3333-3333-3333-333333333303', store_id: STORE.id, full_name: 'Thandeka Mokoena', role: 'cashier',          pin: '3333', email: '',                        password: '',           is_active: true },
   { id: '33333333-3333-3333-3333-333333333304', store_id: STORE.id, full_name: 'Sipho Khumalo',    role: 'cashier',          pin: '4444', email: '',                        password: '',           is_active: true },
-  { id: '33333333-3333-3333-3333-333333333305', store_id: STORE.id, full_name: 'Zanele Dube',      role: 'stock_controller', pin: '5555', email: 'zanele@glowbeauty.co.za', password: 'demo-only',   is_active: true },
+  { id: '33333333-3333-3333-3333-333333333305', store_id: STORE.id, full_name: 'Zanele Dube',      role: 'stock_controller', pin: '5550', email: 'zanele@glowbeauty.co.za', password: 'demo-only',   is_active: true },
 ];
 
 export const CATEGORIES = ['Hair', 'Nails', 'Cosmetics', 'Skincare', 'Tools'] as const;

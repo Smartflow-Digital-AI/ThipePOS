@@ -87,6 +87,12 @@ export interface Product {
   reorder_level: number;
   stock: number;
   is_active: boolean;
+  /** Most that may come off ONE unit of this line, in cents.
+   *  The till has no cost_price, so without this the discount floor
+   *  computes as zero and never fires — see 0008_till_discount_floor.
+   *  Undefined means "not known here": the office path leaves it unset
+   *  because it has real cost prices to work from. */
+  max_discount?: number;
 }
 
 export type StockStatus = 'in_stock' | 'low_stock' | 'out_of_stock';
@@ -267,12 +273,35 @@ export function lineTotal(l: CartLine): number {
   return Math.max(0, l.unit_price * l.qty - l.discount);
 }
 
-export function cartTotals(lines: CartLine[]) {
+/**
+ * `vatRegistered` decides whether there is a VAT split at all.
+ *
+ * This used to compute one unconditionally, which is wrong for a shop
+ * that is registered as a company but NOT registered for VAT — and
+ * that is the common case for a small retailer under the R1m
+ * threshold. Such a shop charges no VAT, may not claim any, and the
+ * 15% carved out of its prices does not exist. The receipt already
+ * knew this (no VAT number, so it prints SALES RECEIPT and suppresses
+ * the VAT summary), but the figure was still being calculated, shown
+ * to the cashier, written to sales.tax_total and totalled in reports —
+ * VAT that was never charged, in the books, waiting to confuse
+ * whoever does the accounts.
+ *
+ * The switch is the same one the receipt uses: a VAT number in the
+ * shop's details. Fill it in on the day you register and every VAT
+ * figure appears by itself.
+ */
+export function cartTotals(lines: CartLine[], vatRegistered = true) {
   const gross = lines.reduce((s, l) => s + l.unit_price * l.qty, 0);
   const discount_total = lines.reduce((s, l) => s + l.discount, 0);
   const total = Math.max(0, gross - discount_total);
-  const tax_total = taxFromInclusive(total);
+  const tax_total = vatRegistered ? taxFromInclusive(total) : 0;
   return { subtotal: total - tax_total, discount_total, tax_total, total, gross };
+}
+
+/** Does this shop charge VAT? A VAT number is the only thing that says so. */
+export function isVatRegistered(vatNumber: string | null | undefined): boolean {
+  return Boolean((vatNumber ?? '').trim());
 }
 
 export function stockStatus(p: Product): StockStatus {

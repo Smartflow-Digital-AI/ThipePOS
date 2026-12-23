@@ -128,6 +128,39 @@ export async function signInOffice(email: string, password: string): Promise<Sig
     await supabase()!.auth.signOut();
     return { ok: false, error: 'That account does not have back-office access' };
   }
+
+  // Is this person still employed here?
+  //
+  // The role comes out of the JWT, which says nothing about
+  // staff.is_active — so until this check existed, deactivating
+  // somebody stopped their PIN at the till and left their laptop
+  // access exactly as it was. Revoking now deletes the Auth user
+  // outright (api/staff/revoke-office-login), so a deactivated person
+  // should not reach this line at all; this is the belt to that
+  // braces, and it also catches an Auth user who was never linked to
+  // a staff record.
+  const sb = supabase()!;
+  const { data: status, error: statusErr } = await sb.rpc('my_staff_status');
+  if (statusErr) {
+    // Do not fail open. A session that cannot be checked is a session
+    // that does not start.
+    await sb.auth.signOut();
+    return {
+      ok: false,
+      error: 'Could not confirm this account is still active. Try again, or ask an admin.',
+    };
+  }
+
+  const row = Array.isArray(status) ? status[0] : status;
+  if (!row) {
+    await sb.auth.signOut();
+    return { ok: false, error: 'This login is not linked to a staff record. An admin must set it up again.' };
+  }
+  if (!row.is_active) {
+    await sb.auth.signOut();
+    return { ok: false, error: 'This account is no longer active.' };
+  }
+
   return r;
 }
 

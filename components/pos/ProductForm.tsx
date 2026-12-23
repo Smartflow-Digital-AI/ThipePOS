@@ -23,7 +23,7 @@ import { useEffect, useState } from 'react';
 import { Package, AlertTriangle } from 'lucide-react';
 import { Modal } from '@/components/ui/Modal';
 import { MoneyInput } from '@/components/ui/MoneyInput';
-import { money, type Product } from '@/lib/types';
+import { isVatRegistered, money, type Product } from '@/lib/types';
 import { saveProduct, fetchCatalogue, type ProductDraft } from '@/lib/supabase/catalogue';
 import { usePos } from '@/lib/store';
 import { STORE } from '@/lib/data/seed';
@@ -40,6 +40,7 @@ export function ProductForm({
 }) {
   const setCatalogue = usePos((s) => s.setCatalogue);
   const products = usePos((s) => s.products);
+  const storeInfo = usePos((s) => s.storeInfo);
 
   const [draft, setDraft] = useState<ProductDraft>(blank());
   const [busy, setBusy] = useState(false);
@@ -184,7 +185,8 @@ export function ProductForm({
           <MoneyInput label="Cost price" valueCents={draft.cost_price}
             onChange={(v) => set('cost_price', v)} hint="what you pay" />
           <MoneyInput label="Selling price" valueCents={draft.sell_price}
-            onChange={(v) => set('sell_price', v)} hint="incl VAT" />
+            onChange={(v) => set('sell_price', v)}
+            hint={isVatRegistered(storeInfo.vat_number) ? 'incl VAT' : 'what the customer pays'} />
         </div>
 
         {draft.sell_price > 0 && (

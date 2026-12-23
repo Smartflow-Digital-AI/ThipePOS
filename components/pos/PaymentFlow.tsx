@@ -12,7 +12,7 @@ import { Receipt } from '@/components/pos/Receipt';
 import { usePos } from '@/lib/store';
 import { hardware, isMockDevice } from '@/lib/hardware';
 import type { ReaderState, ReceiptData } from '@/lib/hardware/types';
-import { cartTotals, money, receiptStamp, type PaymentPart, type Sale } from '@/lib/types';
+import { cartTotals, isVatRegistered, money, receiptStamp, type PaymentPart, type Sale } from '@/lib/types';
 import { STORE, TILLS } from '@/lib/data/seed';
 import { publish } from '@/lib/customer-display';
 import { holdPaidScreen } from '@/components/pos/CustomerDisplayBridge';
@@ -27,7 +27,7 @@ export function PaymentFlow({ open, onClose }: { open: boolean; onClose: () => v
   const findVoucher = usePos((s) => s.findVoucher);
   const redeemVoucher = usePos((s) => s.redeemVoucher);
 
-  const totals = cartTotals(cart);
+  const totals = cartTotals(cart, isVatRegistered(usePos.getState().storeInfo.vat_number));
   const hw = hardware();
 
   // Receipt details come from the database, not the bundle — the
@@ -45,6 +45,9 @@ export function PaymentFlow({ open, onClose }: { open: boolean; onClose: () => v
   const [emailError, setEmailError] = useState('');
   const autoSent = useRef(false);
   const [cardPart, setCardPart] = useState(0);
+  // The whole approved card leg, not just its amount — the split path
+  // used to rebuild it from scratch and threw the Yoco reference away.
+  const [cardLeg, setCardLeg] = useState<PaymentPart | null>(null);
   const [readerState, setReaderState] = useState<ReaderState>({ phase: 'idle' });
   const [sale, setSale] = useState<Sale | null>(null);
   const [printing, setPrinting] = useState(false);
@@ -72,6 +75,7 @@ export function PaymentFlow({ open, onClose }: { open: boolean; onClose: () => v
       setVoucherPart(0);
       setVoucherError('');
       setCardPart(0);
+      setCardLeg(null);
       setSale(null);
       setError('');
       setDrawerOpen(false);
@@ -197,6 +201,7 @@ export function PaymentFlow({ open, onClose }: { open: boolean; onClose: () => v
 
       if (thenCash > 0) {
         setCardPart(amount);
+        setCardLeg(cardPayment);
         setStep('split_cash');
         return;
       }
@@ -518,7 +523,7 @@ export function PaymentFlow({ open, onClose }: { open: boolean; onClose: () => v
                 const parts: PaymentPart[] =
                   step === 'split_cash'
                     ? [
-                        { method: 'card', amount: cardPart },
+                        cardLeg ?? { method: 'card', amount: cardPart },
                         { method: 'cash', amount: outstanding },
                       ]
                     : [{ method: 'cash', amount: outstanding }];

@@ -9,7 +9,7 @@ import type {
   StockAlert, LoyaltyMember, LoyaltyTxn, LoyaltyReason, LoginEvent, Role,
 } from '@/lib/types';
 import {
-  cartTotals, effectiveUnitPrice, returnableQty,
+  cartTotals, effectiveUnitPrice, isVatRegistered, returnableQty,
   TILL_ROLES, OFFICE_ROLES, OVERRIDE_ROLES,
   makeVoucherCode, normaliseVoucherCode, voucherIsUsable, VOUCHER_VALID_YEARS,
   DEFAULT_LOW_STOCK_THRESHOLD, STOCK_ALERT_ROLES, alertThreshold,
@@ -950,7 +950,7 @@ export const usePos = create<PosState>()(
       // ─────────────────────────────────────────────────────────────
       completeSale: (payments, cashReceived) => {
         const { cart, staff, session, tillId, products, saleEmail, sales } = get();
-        const totals = cartTotals(cart);
+        const totals = cartTotals(cart, isVatRegistered(get().storeInfo.vat_number));
 
         // The slot holds the last shift even after it is closed, so a
         // sale must never inherit a session id from a shift that is
@@ -959,7 +959,17 @@ export const usePos = create<PosState>()(
         const open = session && session.status === 'open' ? session : null;
 
         const paid = payments.reduce((s, p) => s + p.amount, 0);
-        const change = cashReceived != null ? Math.max(0, cashReceived - totals.total) : undefined;
+
+        // Change comes off the CASH leg, not the whole sale. On a split
+        // (R100 card + R48 cash of a R148 sale) cashReceived is the R50
+        // handed over, so subtracting the full total gave a negative
+        // number that clamped to zero — the slip printed "Change R0.00"
+        // while the cashier handed back R2.
+        const nonCashPaid = payments
+          .filter((p) => p.method !== 'cash')
+          .reduce((s, p) => s + p.amount, 0);
+        const cashDue = Math.max(0, totals.total - nonCashPaid);
+        const change = cashReceived != null ? Math.max(0, cashReceived - cashDue) : undefined;
 
         const sale: Sale = {
           id: uid(),

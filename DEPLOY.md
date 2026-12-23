@@ -218,7 +218,9 @@ out-of-stock frontal is out **because it sold out**.
 
 ## Demo script that lands
 
-1. **Login** — PINs are on screen. `1234` Thandeka (cashier).
+1. **Login** — on a demo build the PINs are listed on screen. On a build with
+   a live database they are not, and you use the real ones from
+   `CREDENTIALS.local.md`.
 2. **Till** — tap products, or hover a tile and press the scan icon to
    simulate the barcode gun. Pay by cash to show the change
    calculation, or card to watch the Yoco flow.
@@ -228,7 +230,8 @@ out-of-stock frontal is out **because it sold out**.
 4. **Returns** — pull up a receipt, return one line, issue a voucher.
 5. **Close till** — count the drawer *without* being told what to
    expect, then watch the variance and the breakdown appear.
-6. Sign out → **Back office** (`karabo@glowbeauty.co.za` / `admin123`).
+6. Sign out → **Back office**, signing in with the admin account from
+   `CREDENTIALS.local.md`.
 7. **Home** — the live floor, the month, the alerts.
 8. **Stock → Receiving** — take in a delivery two units short and show
    it surface on Home under *Needs attention*.

@@ -27,6 +27,11 @@ import { supabase } from './client';
 import { currentClaims } from './auth';
 import type { Product } from '@/lib/types';
 
+interface FloorRow {
+  product_id: string;
+  max_discount: number | null;
+}
+
 interface TillRow {
   id: string; sku: string; barcode: string | null; name: string; variant: string;
   category: string; brand: string; sell_price: number; reorder_level: number;
@@ -63,6 +68,23 @@ export async function fetchCatalogue(): Promise<CatalogueResult> {
       .order('name');
     if (error) return { ok: false, error: error.message };
 
+    // The discount floor, from its own view. Deliberately a separate
+    // query that is allowed to fail: on a database where 0008 has not
+    // been run the view does not exist, and the till must keep selling
+    // rather than lose its catalogue over a guard. No floor means the
+    // same behaviour as before 0008.
+    const floors = new Map<string, number>();
+    try {
+      const { data: fd } = await sb
+        .from('till_discount_floor')
+        .select('product_id,max_discount');
+      for (const row of (fd ?? []) as FloorRow[]) {
+        if (typeof row.max_discount === 'number') floors.set(row.product_id, row.max_discount);
+      }
+    } catch {
+      // view missing or not readable — carry on without a floor
+    }
+
     return {
       ok: true,
       partial: true,
@@ -81,6 +103,7 @@ export async function fetchCatalogue(): Promise<CatalogueResult> {
         reorder_level: r.reorder_level,
         stock: r.stock ?? 0,
         is_active: r.is_active,
+        max_discount: floors.get(r.id),
       })),
     };
   }

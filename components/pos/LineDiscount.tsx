@@ -44,8 +44,27 @@ export function LineDiscount({
   // The floor is cost, not zero. Selling below what the shop paid is
   // the one discount that is never a good deal, and a cashier under
   // pressure cannot do that arithmetic at the counter.
-  const costFloor = product ? product.cost_price * (line?.qty ?? 0) : 0;
-  const maxDiscount = Math.max(0, gross - costFloor);
+  //
+  // Two sources, because the two surfaces know different things. The
+  // office has real cost prices. The till has none — till_catalogue
+  // omits cost_price, so catalogue.ts fills it with 0, which quietly
+  // made this floor zero and let a manager discount a line to nothing.
+  // max_discount comes from till_discount_floor (0008) and is the
+  // per-unit cap the till can enforce without being told cost.
+  //
+  // If NEITHER is known the floor is the line itself: cap at the gross
+  // so a discount can never make a line negative, and let the rest be
+  // the manager's call. Silently allowing a free item is the one
+  // outcome this must not have.
+  const qty = line?.qty ?? 0;
+  const perUnitCap =
+    product?.max_discount != null
+      ? product.max_discount
+      : product && product.cost_price > 0
+        ? Math.max(0, product.sell_price - product.cost_price)
+        : null;
+  const maxDiscount =
+    perUnitCap != null ? Math.max(0, Math.min(gross, perUnitCap * qty)) : gross;
 
   const tooDeep = cents > maxDiscount;
   const result = Math.max(0, gross - cents);

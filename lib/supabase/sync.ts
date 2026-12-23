@@ -62,6 +62,12 @@ export async function pushSale(sale: Sale): Promise<boolean> {
       card_reference: p.card_reference ?? null,
       card_last4: p.card_last4 ?? null,
       card_brand: null,
+      // WITHOUT THIS THE VOUCHER IS NEVER SPENT.
+      // complete_sale_inner only calls redeem_voucher when the payment
+      // carries its code, so omitting it left credit_notes.remaining
+      // untouched and the same voucher redeemable again on every other
+      // till, and on this one after a cache clear.
+      voucher_code: p.voucher_code ?? null,
     })),
   });
 
@@ -174,16 +180,29 @@ export async function pushMovement(m: StockMovement): Promise<boolean> {
   const sb = supabase();
   if (!sb) return false;
 
-  const { error } = await sb.from('stock_movements').insert({
-    product_id: m.product_id,
-    store_id: m.store_id || STORE_ID,
-    type: m.type,
-    quantity: m.qty,
-    balance_after: m.balance_after,
-    reason: m.reason,
-    reference: m.reference,
-    staff_id: m.staff_id || null,
-    unit_cost: m.unit_cost ?? null,
+  // One transaction: move the stock AND record why.
+  //
+  // This used to insert the audit row on its own, which left
+  // inventory.quantity untouched for the only three types that reach
+  // here — adjust, damage and stocktake. Sales and refunds move their
+  // own stock server-side and are filtered out upstream, so nothing
+  // else was moving these. The movement carried a balance_after that
+  // the inventory table then contradicted, and because the till reads
+  // its shelf count from inventory, the next catalogue refresh pushed
+  // the stale number back over a correct local one.
+  //
+  // The function is idempotent on the movement id, so a retry of a
+  // push that already landed does not move the stock twice.
+  const { error } = await sb.rpc('apply_stock_movement', {
+    p_movement_id: m.id,
+    p_product_id: m.product_id,
+    p_store_id: m.store_id || STORE_ID,
+    p_type: m.type,
+    p_quantity: m.qty,
+    p_reason: m.reason ?? '',
+    p_reference: m.reference ?? '',
+    p_staff_id: m.staff_id || null,
+    p_unit_cost: m.unit_cost ?? null,
   });
 
   if (error) {
@@ -414,6 +433,31 @@ export async function drainQueue(): Promise<number> {
     if (await pushRefund(refund)) refundsDone.push(refund.id);
   }
   if (refundsDone.length) markRefundsSynced(refundsDone);
+
+  // A voucher SPENT on a sale is redeemed server-side inside
+  // complete_sale_v2, so the moment that sale lands the voucher's new
+  // balance has landed with it. Marking it here is what stops the
+  // badge lying: redeemVoucher() sets synced:false on every
+  // redemption, and the block below only ever fires in the pass that
+  // pushed the voucher's REFUND. Once that refund is synced,
+  // refundsDone is empty forever and a spent voucher stayed pending
+  // for good — so "records not yet in Supabase" counted it until the
+  // device was wiped, and a real sync outage was hidden in the noise.
+  if (done.length) {
+    const spentCodes = new Set(
+      sales
+        .filter((s) => done.includes(s.id))
+        .flatMap((s) => s.payments)
+        .filter((p) => p.method === 'voucher' && p.voucher_code)
+        .map((p) => p.voucher_code as string)
+    );
+    if (spentCodes.size) {
+      const spent = creditNotes
+        .filter((v) => !v.synced && spentCodes.has(v.code))
+        .map((v) => v.id);
+      if (spent.length) markVouchersSynced(spent);
+    }
+  }
 
   // Vouchers are created server-side by process_refund, so once a
   // refund has landed its voucher has too — there is nothing separate

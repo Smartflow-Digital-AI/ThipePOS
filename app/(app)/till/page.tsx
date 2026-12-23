@@ -7,7 +7,7 @@ import {
 } from 'lucide-react';
 import { usePos } from '@/lib/store';
 import { hardware, isMockDevice } from '@/lib/hardware';
-import { cartTotals, money, stockStatus, type Product } from '@/lib/types';
+import { cartTotals, isVatRegistered, money, stockStatus, type Product } from '@/lib/types';
 import { CATEGORIES } from '@/lib/data/seed';
 import { PaymentFlow } from '@/components/pos/PaymentFlow';
 import { Modal } from '@/components/ui/Modal';
@@ -33,7 +33,9 @@ export default function TillPage() {
 
   // Which line the cashier is discounting, if any.
   const [discounting, setDiscounting] = useState<string | null>(null);
-  const totals = cartTotals(cart);
+  const storeInfo = usePos((s) => s.storeInfo);
+  const vatRegistered = isVatRegistered(storeInfo.vat_number);
+  const totals = cartTotals(cart, vatRegistered);
   const units = cart.reduce((n, l) => n + l.qty, 0);
   const hw = hardware();
 
@@ -53,7 +55,7 @@ export default function TillPage() {
       setToast({ text, ok: Boolean(found) });
       setTimeout(() => setToast(null), found ? 1600 : 4000);
     });
-  }, [hw, addByBarcode]);
+  }, [hw, addByBarcode, products.length]);
 
   // "/" focuses search, like every fast retail system.
   useEffect(() => {
@@ -241,7 +243,7 @@ export default function TillPage() {
           {totals.discount_total > 0 && (
             <Row label="Discount" value={'-' + money(totals.discount_total)} accent="text-ok" />
           )}
-          <Row label="VAT (15%)" value={money(totals.tax_total)} muted />
+          {vatRegistered && <Row label="VAT (15%)" value={money(totals.tax_total)} muted />}
           <div className="flex items-center justify-between pt-2.5 mt-2.5 border-t border-line">
             <span className="font-medium">Total</span>
             <span className="text-2xl font-semibold num">{money(totals.total)}</span>

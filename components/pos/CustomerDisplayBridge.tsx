@@ -8,7 +8,7 @@
 
 import { useEffect, useRef } from 'react';
 import { usePos } from '@/lib/store';
-import { cartTotals, effectiveUnitPrice } from '@/lib/types';
+import { cartTotals, effectiveUnitPrice, isVatRegistered } from '@/lib/types';
 import { STORE } from '@/lib/data/seed';
 import { publish, onHello, type DisplayState } from '@/lib/customer-display';
 
@@ -31,7 +31,7 @@ export function CustomerDisplayBridge() {
   const latest = useRef<DisplayState | null>(null);
 
   useEffect(() => {
-    const totals = cartTotals(cart);
+    const totals = cartTotals(cart, isVatRegistered(storeInfo.vat_number));
 
     if (cart.length === 0 && Date.now() < holdPaidUntil) {
       // Still showing the thank-you screen. Leave it alone.

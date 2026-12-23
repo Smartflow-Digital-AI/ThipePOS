@@ -47,29 +47,27 @@ npm install
 npm run dev
 ```
 
-Open http://localhost:3000 → sign in with PIN **1234** (Thandeka, cashier).
+Open http://localhost:3000 and sign in with any demo PIN from
+`lib/data/seed.ts`.
 
 No Supabase needed. No `.env` needed. Everything runs off local state so you can
 walk the client through the whole flow on a laptop.
 
-**Till PINs** — all get the same till-only app:
+**No credential belongs in this file.** This repository is public, and a
+README renders on the repo's front page — it is read far more often than
+the bundle anyone would have to go digging through. The demo PINs live in
+`lib/data/seed.ts` and are deliberately different from anything in the live
+database. Real credentials live in `CREDENTIALS.local.md`, which is
+gitignored.
 
-| PIN  | Who      | Role    | Can approve overrides |
-|------|----------|---------|---|
-| 1234 | Thandeka | Cashier | no |
-| 4321 | Sipho    | Cashier | no |
-| 5555 | Kagiso   | Manager | yes |
-| 9999 | Karabo   | Admin   | yes |
+Till PINs all open the same till-only app. Managers and admins can approve
+overrides; cashiers cannot. Stock controllers get no till PIN at all —
+they never touch money.
 
-Zanele (stock) has no till PIN — stock controllers never touch money.
-
-**Back office** at `/office/login`:
-
-| Email | Password | Sees |
-|---|---|---|
-| karabo@glowbeauty.co.za | admin123 | everything |
-| kagiso@glowbeauty.co.za | manager123 | all but Settings |
-| zanele@glowbeauty.co.za | stock123 | Products + Stock only |
+**Back office** is at `/office/login`, email and password, accounts per
+person. With no Supabase configured the sign-in panel lists the demo
+accounts on screen, and only then: on a build with a live database that
+panel is compiled out entirely.
 
 ---
 
@@ -124,9 +122,10 @@ Zanele (stock) has no till PIN — stock controllers never touch money.
   Cash refunds come OFF the expected drawer total at close
 ```
 
-Card and store credit switch themselves off when they don't apply — you cannot
-refund to a card on a sale that was paid in cash, and store credit needs a
-customer attached. The over-refund guard is enforced in two places: the UI caps
+Card switches itself off when it doesn't apply — you cannot refund to a card
+on a sale that was paid in cash. Store credit is **always** available: a
+voucher needs no account, which is what keeps a cashier alone in the shop
+able to help someone. The over-refund guard is enforced in two places: the UI caps
 the stepper, and `process_refund` in the database raises if you get past it.
 
 ---
@@ -176,13 +175,24 @@ supabase/
 
 ## The database
 
-Run **`supabase/schema.sql`** — one file, top to bottom, in the Supabase SQL
-editor. It contains every table, every index, the transactional functions, the
-views and the seed data. It refuses to run over a database that already has
-sales in it, so you cannot destroy live data by pasting it twice.
+**The migrations are the source of truth, not `schema.sql`.** The live
+database was built from `supabase/migrations/`, run in order. `schema.sql`
+has since drifted: it defines objects the live database does not have, and
+it is missing everything from 0004 onward — the loyalty functions, the
+admin-settings functions, RLS, and the `_v2` sale and refund functions the
+app actually calls. Running it on a fresh project produces a database this
+app cannot talk to.
 
-Read section 14 before go-live: Row Level Security ships **off** so you can get
-running, and must be on before the shop trades.
+For a fresh project, run `supabase/migrations/` in numerical order.
+`supabase/maintenance/reset_demo_state.sql` wipes a project back to demo
+data; it is deliberately not numbered, because a migration that begins
+`delete from sales` would destroy live trading data the first time somebody
+replayed the migrations.
+
+Row Level Security is **on**, enabled across every table by
+`migrations/0006_rls.sql`. `anon` is revoked from everything, a till session
+cannot read `staff` at all, and `pin_hash` is reachable only through
+`security definer` functions. Do not undo 0006.
 
 ---
 

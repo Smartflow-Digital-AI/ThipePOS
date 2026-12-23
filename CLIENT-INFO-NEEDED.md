@@ -72,7 +72,9 @@ nothing here needs a developer.
 - [ ] **Who should receive low-stock alerts?**
 
 > All current passwords and PINs are setup values we generated. They must
-> all be changed before trading — the admin PIN is currently `9999`.
+> all be changed before trading, the admin PIN included. The current
+> values are in `CREDENTIALS.local.md`, which is gitignored; this file is
+> not.
 
 ## 4. Shop policy
 

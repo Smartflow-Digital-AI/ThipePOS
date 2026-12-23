@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { Cpu, Store as StoreIcon, Users, Receipt, Trash2, CheckCircle2, CircleDashed, Palette, RefreshCw, Bell, Minus, Plus } from 'lucide-react';
 import { usePos } from '@/lib/store';
+import { isSupabaseConfigured } from '@/lib/supabase/client';
 import { hardware, isMock, isMockDevice, type DeviceKind } from '@/lib/hardware';
 import { Page } from '@/components/ui/Page';
 import { ThemeToggle } from '@/components/ui/ThemeToggle';
@@ -211,10 +212,11 @@ export default function SettingsPage() {
             )}
           </div>
           <div className="text-2xs text-faint mb-4 leading-relaxed">
-            Everything lives in this browser under <span className="num">beautypos-v1</span>.
-            Nothing is on a server yet — another device, or another browser, starts
-            with its own separate shop. Sales are queued here and pushed to Supabase
-            once it is connected.
+            Everything lives in this browser under <span className="num">beautypos-v1</span>,
+            and is pushed to Supabase about every thirty seconds.
+            {isSupabaseConfigured
+              ? ' This till is connected, so a sale is safe once the header stops showing it as waiting to sync. Clearing below wipes this browser\u2019s copy, not the shop\u2019s records.'
+              : ' Nothing is connected yet, so this browser is the only copy \u2014 another device, or another browser, starts with its own separate shop.'}
           </div>
 
           {!confirmReset ? (

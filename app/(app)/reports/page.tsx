@@ -3,7 +3,7 @@
 import { useMemo, useState } from 'react';
 import { Download, TrendingUp, PackageSearch } from 'lucide-react';
 import { usePos } from '@/lib/store';
-import { money, deliveryAccuracy } from '@/lib/types';
+import { money, deliveryAccuracy, isVatRegistered } from '@/lib/types';
 import { Page, Stat, Table, Empty, Segmented } from '@/components/ui/Page';
 
 type Tab = 'sales' | 'stock';
@@ -48,6 +48,11 @@ function SalesReport() {
   const sales = usePos((s) => s.sales);
   const products = usePos((s) => s.products);
   const allRefunds = usePos((s) => s.refunds);
+  const storeInfo = usePos((s) => s.storeInfo);
+  // No VAT number, no VAT. Showing "VAT collected · Owed to SARS" to a
+  // shop that is not registered is worse than showing nothing: it
+  // reads as a liability that does not exist.
+  const vatRegistered = isVatRegistered(storeInfo.vat_number);
   const [range, setRange] = useState<Range>('week');
 
   const filtered = useMemo(
@@ -103,13 +108,24 @@ function SalesReport() {
   }, [filtered, products]);
 
   const exportCsv = () => {
-    const header = 'Receipt,Date,Cashier,Items,Payment,Subtotal,VAT,Total\n';
-    const body = filtered.map((s) => [
-      s.sale_number, new Date(s.created_at).toISOString(), s.cashier_name,
-      s.lines.reduce((n, l) => n + l.qty, 0),
-      s.payments.length > 1 ? 'split' : s.payments[0]?.method,
-      (s.subtotal / 100).toFixed(2), (s.tax_total / 100).toFixed(2), (s.total / 100).toFixed(2),
-    ].join(',')).join('\n');
+    // The VAT column is left out entirely when the shop is not
+    // registered, rather than written as a column of zeros that an
+    // accountant has to ask about.
+    const header = vatRegistered
+      ? 'Receipt,Date,Cashier,Items,Payment,Subtotal,VAT,Total\n'
+      : 'Receipt,Date,Cashier,Items,Payment,Total\n';
+    const body = filtered.map((s) => {
+      const cells = [
+        s.sale_number, new Date(s.created_at).toISOString(), s.cashier_name,
+        s.lines.reduce((n, l) => n + l.qty, 0),
+        s.payments.length > 1 ? 'split' : s.payments[0]?.method,
+      ];
+      if (vatRegistered) {
+        cells.push((s.subtotal / 100).toFixed(2), (s.tax_total / 100).toFixed(2));
+      }
+      cells.push((s.total / 100).toFixed(2));
+      return cells.join(',');
+    }).join('\n');
 
     const url = URL.createObjectURL(new Blob([header + body], { type: 'text/csv' }));
     const a = document.createElement('a');
@@ -137,7 +153,9 @@ function SalesReport() {
             <Stat label="Transactions" value={String(filtered.length)} />
             <Stat label="Avg basket" value={money(totals.avg)} />
             <Stat label="Units" value={String(totals.units)} />
-            <Stat label="VAT collected" value={money(totals.vat)} hint="Owed to SARS" />
+            {vatRegistered && (
+              <Stat label="VAT collected" value={money(totals.vat)} hint="Owed to SARS" />
+            )}
             <Stat label="Gross profit" value={money(totals.profit)} tone="ok" />
             <Stat label="Margin" value={`${totals.margin}%`}
                   tone={totals.margin >= 40 ? 'ok' : 'warn'} />

@@ -92,8 +92,9 @@ every morning.
 
 - [ ] **Change every password** in `CREDENTIALS.local.md`, in
       Supabase → Authentication → Users.
-- [ ] **Change the four till PINs** (9999 / 5555 / 1234 / 4321). They
-      are the demo values and 9999 approves overrides.
+- [ ] **Change the four till PINs.** They are still the demo values, and
+      two of them approve overrides. The current ones are in
+      `CREDENTIALS.local.md` — not here, because this repository is public.
 - [ ] **Fill in the store's address, phone and VAT number** —
       `update stores set address=…, phone=…, vat_number=… where id =
       '11111111-…'`. A receipt without a VAT number is not a valid tax

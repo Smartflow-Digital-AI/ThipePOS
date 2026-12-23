@@ -183,3 +183,34 @@ export async function createOfficeLogin(
     return { ok: false, error: 'Could not reach the server.' };
   }
 }
+
+/** Take a staff member's office login away for good.
+ *
+ *  Deactivating alone never did this: is_active stops a PIN at the
+ *  till and nothing in the back office reads it, so the person kept
+ *  their laptop access until the Auth user was deleted by hand. This
+ *  is that deletion, behind the same admin check. */
+export async function revokeOfficeLogin(staffId: string): Promise<Result<true>> {
+  const sb = supabase();
+  if (!sb) return { ok: false, error: 'No database configured.' };
+
+  const { data } = await sb.auth.getSession();
+  const token = data.session?.access_token;
+  if (!token) return { ok: false, error: 'Sign in again and retry.' };
+
+  try {
+    const res = await fetch('/api/staff/revoke-office-login', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ staffId }),
+    });
+    const body = (await res.json().catch(() => null)) as { error?: string } | null;
+    if (!res.ok) return { ok: false, error: body?.error ?? `Server said ${res.status}` };
+    return { ok: true, data: true };
+  } catch {
+    return { ok: false, error: 'Could not reach the server.' };
+  }
+}

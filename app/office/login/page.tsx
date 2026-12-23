@@ -146,7 +146,7 @@ export default function OfficeLoginPage() {
             remembers. So it is wired to the same switch as the till
             PINs: it appears only when there is nothing real to
             protect. */}
-        {!isSupabaseConfigured && (
+        {process.env.NODE_ENV !== 'production' && !isSupabaseConfigured && (
         <div className="mt-5 card p-3">
           <div className="text-2xs uppercase tracking-wider text-faint mb-2">Demo accounts</div>
           <div className="space-y-1 text-2xs text-dim">

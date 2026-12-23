@@ -10,7 +10,7 @@ import { hardware } from '@/lib/hardware';
 import type { ReceiptData } from '@/lib/hardware/types';
 import {
   money, effectiveUnitPrice, returnableQty, refundedQty, saleStatus,
-  daysSince, RETURN_REASONS, RETURN_WINDOW_DAYS,
+  daysSince, RETURN_REASONS, RETURN_WINDOW_DAYS, isVatRegistered,
   type Refund, type RefundMethod, type Sale, type Override, type CreditNote,
   receiptStamp,
 } from '@/lib/types';
@@ -193,6 +193,11 @@ function ReturnBuilder({ sale, onBack }: { sale: Sale; onBack: () => void }) {
   const bump = (pid: string, delta: number, max: number) =>
     setQty((q) => ({ ...q, [pid]: Math.max(0, Math.min(max, (q[pid] ?? 0) + delta)) }));
 
+  // A shop with no VAT number charged no VAT on the sale, so it
+  // refunds none on the credit note.
+  const refundVat = (total: number) =>
+    isVatRegistered(storeInfo.vat_number) ? Math.round(total - total / 1.15) : 0;
+
   const toReceipt = (r: Refund, v?: CreditNote | null): ReceiptData => ({
     doc_type: 'credit_note',
     original_sale_number: r.sale_number,
@@ -215,9 +220,11 @@ function ReturnBuilder({ sale, onBack }: { sale: Sale; onBack: () => void }) {
       unit_price: l.unit_price,
       line_total: l.amount,
     })),
-    subtotal: r.total - Math.round(r.total - r.total / 1.15),
+    // Same switch as everywhere else: a shop with no VAT number
+    // refunds no VAT, so the credit note carries none either.
+    subtotal: r.total - refundVat(r.total),
     discount_total: 0,
-    tax_total: Math.round(r.total - r.total / 1.15),
+    tax_total: refundVat(r.total),
     total: r.total,
     payments: [],
     voucher_code: v?.code ?? r.credit_note_code ?? null,

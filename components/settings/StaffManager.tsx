@@ -10,11 +10,15 @@
 //
 // Nobody is ever deleted. Sales, shifts and overrides reference staff,
 // and a shop that cannot say who rang up a sale last March has no
-// audit trail. Deactivating removes their access and keeps the history.
+// audit trail. Deactivating keeps the history and removes their access
+// — BOTH halves of it: the staff row's is_active stops their PIN at
+// the till, and their Supabase Auth user is deleted so their email and
+// password stop opening the back office. For a while only the first
+// half happened, and "deactivated" people kept their laptop access.
 
 import { useCallback, useEffect, useState } from 'react';
 import { Users, Plus, Check, Loader2, AlertCircle, UserX, UserCheck, Pencil, KeyRound } from 'lucide-react';
-import { fetchStaff, saveStaff, setStaffActive, createOfficeLogin, type StaffRow } from '@/lib/supabase/admin';
+import { fetchStaff, saveStaff, setStaffActive, createOfficeLogin, revokeOfficeLogin, type StaffRow } from '@/lib/supabase/admin';
 import { isSupabaseConfigured } from '@/lib/supabase/client';
 import type { Role } from '@/lib/types';
 
@@ -82,13 +86,40 @@ export function StaffManager({ canEdit }: { canEdit: boolean }) {
 
   const toggle = async (row: StaffRow) => {
     setError('');
+    const deactivating = row.is_active;
+
+    // Take the office login away FIRST, while the staff row still
+    // says what it says. is_active stops a PIN at the till and nothing
+    // in the back office reads it, so flipping the flag on its own
+    // left the person's email and password working — cost prices,
+    // reports, Settings, the lot. Deactivating has to mean access
+    // gone, not access hidden.
+    if (deactivating && row.has_office_login) {
+      const revoked = await revokeOfficeLogin(row.id);
+      if (!revoked.ok) {
+        setError(`${row.full_name} is still active: ${revoked.error}`);
+        return;
+      }
+    }
+
     const r = await setStaffActive(row.id, !row.is_active);
     if (!r.ok) {
-      setError(r.error);
+      // The login is already gone at this point. Say both halves
+      // rather than reporting a clean failure.
+      setError(
+        deactivating && row.has_office_login
+          ? `${row.full_name}'s back-office login was removed, but they could not be deactivated: ${r.error}`
+          : r.error
+      );
+      await load();
       return;
     }
     await load();
-    flash(row.is_active ? `${row.full_name} deactivated` : `${row.full_name} reactivated`);
+    flash(
+      deactivating
+        ? `${row.full_name} deactivated${row.has_office_login ? ' and their back-office login removed' : ''}`
+        : `${row.full_name} reactivated${row.has_office_login ? '' : ' — give them a back-office login if they need one'}`
+    );
   };
 
   const grantLogin = async () => {

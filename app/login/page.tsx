@@ -203,7 +203,7 @@ export default function LoginPage() {
             publishing the admin PIN to the internet — 9999 opens
             override approval on every till. It is a demo aid, so it
             appears only when there is nothing real to protect. */}
-        {!isSupabaseConfigured && (
+        {process.env.NODE_ENV !== 'production' && !isSupabaseConfigured && (
         <div className="mt-5 card p-3">
           <div className="text-2xs uppercase tracking-wider text-faint mb-2">Demo till PINs</div>
           <div className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-1 text-2xs text-dim">
