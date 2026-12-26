@@ -95,7 +95,7 @@ export default function OfficeLoginPage() {
             type="email"
             autoComplete="username"
             className="input mb-4"
-            placeholder="you@glowbeauty.co.za"
+            placeholder="name@thipeblinggirl.co.za"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
           />

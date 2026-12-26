@@ -11,6 +11,7 @@ import {
 import { usePos } from '@/lib/store';
 import { startSync } from '@/lib/supabase/sync';
 import { signOutDevice } from '@/lib/supabase/auth';
+import { Modal } from '@/components/ui/Modal';
 import { ThemeToggle } from '@/components/ui/ThemeToggle';
 import { AlertBell } from '@/components/ui/AlertBell';
 import { CatalogueSync } from '@/components/CatalogueSync';
@@ -52,9 +53,11 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   const logout = usePos((s) => s.logout);
   const tillId = usePos((s) => s.tillId);
   const sales = usePos((s) => s.sales);
+  const cart = usePos((s) => s.cart);
   const refundsList = usePos((s) => s.refunds);
 
   const [online, setOnline] = useState(true);
+  const [confirmSignOut, setConfirmSignOut] = useState(false);
   const [ready, setReady] = useState(false);
 
   useEffect(() => setReady(true), []);
@@ -91,6 +94,19 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
 
   if (!ready || !staff || !surface) return null;
   if (!allowed.some((n) => n.href === pathname)) return null;
+
+  // An office person signing out ends their Supabase session too — it
+  // is their named identity and the sign-in log depends on it meaning
+  // something.
+  //
+  // A till does NOT: the device stays connected so the next cashier
+  // types four digits, not a password. The device session is undone by
+  // an admin, not by signing out.
+  const signOut = () => {
+    if (surface === 'office') void signOutDevice();
+    logout();
+    router.replace(surface === 'office' ? '/office/login' : '/login');
+  };
 
   const till = TILLS.find((t) => t.id === tillId);
   const { overrides: overridesList, creditNotes } = usePos.getState();
@@ -145,16 +161,16 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
 
         <button
           onClick={() => {
-            // An office person signing out ends their Supabase session
-            // too — it is their named identity and the sign-in log
-            // depends on it meaning something.
-            //
-            // A till does NOT: the device stays connected so the next
-            // cashier types four digits, not a password. The device
-            // session is undone by an admin, not by signing out.
-            if (surface === 'office') void signOutDevice();
-            logout();
-            router.replace(surface === 'office' ? '/office/login' : '/login');
+            // logout() clears the basket. Losing a half-rung sale
+            // because somebody reached for the wrong icon is not a
+            // recoverable mistake — the items have to be scanned again
+            // with the customer standing there. So ask first, and only
+            // when there is something to lose.
+            if (surface === 'till' && cart.length > 0) {
+              setConfirmSignOut(true);
+              return;
+            }
+            signOut();
           }}
           title="Sign out"
           className="mt-2 h-10 w-10 flex-none rounded-lg flex items-center justify-center
@@ -218,6 +234,29 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
         </header>
 
         <main className="flex-1 overflow-hidden min-h-0">{children}</main>
+
+        <Modal
+          open={confirmSignOut}
+          onClose={() => setConfirmSignOut(false)}
+          title="Sign out and clear the basket?"
+          subtitle={`${cart.length} ${cart.length === 1 ? 'item is' : 'items are'} still on this sale. Signing out removes them and they will have to be scanned again.`}
+          width="max-w-md"
+        >
+          <div className="flex gap-2 justify-end">
+            <button className="btn-ghost" onClick={() => setConfirmSignOut(false)}>
+              Keep selling
+            </button>
+            <button
+              className="btn-primary"
+              onClick={() => {
+                setConfirmSignOut(false);
+                signOut();
+              }}
+            >
+              Sign out anyway
+            </button>
+          </div>
+        </Modal>
       </div>
     </div>
   );
