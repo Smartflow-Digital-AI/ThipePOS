@@ -1,7 +1,8 @@
 'use client';
 
 import { create } from 'zustand';
-import { persist, createJSONStorage } from 'zustand/middleware';
+import { persist } from 'zustand/middleware';
+import { persistStorage } from './persist-storage';
 import type {
   CartLine, PaymentPart, Product, Sale, Staff, TillSession,
   Refund, RefundLine, RefundMethod, Surface, Override, CreditNote,
@@ -9,7 +10,7 @@ import type {
   StockAlert, LoyaltyMember, LoyaltyTxn, LoyaltyReason, LoginEvent, Role,
 } from '@/lib/types';
 import {
-  cartTotals, effectiveUnitPrice, isVatRegistered, returnableQty,
+  cartTotals, docNumber, docSeq, effectiveUnitPrice, isVatRegistered, returnableQty, tillCode,
   TILL_ROLES, OFFICE_ROLES, OVERRIDE_ROLES,
   makeVoucherCode, normaliseVoucherCode, voucherIsUsable, VOUCHER_VALID_YEARS,
   DEFAULT_LOW_STOCK_THRESHOLD, STOCK_ALERT_ROLES, alertThreshold,
@@ -41,6 +42,10 @@ interface PosState {
    *  permissions and nothing more. */
   surface: Surface | null;
   tillId: string;
+  /** Monotonic per-till document counters. NOT derived from array
+   *  length — see the note above docNumber() in lib/types.ts. */
+  saleSeq: number;
+  refundSeq: number;
   /** The shift currently open on THIS till, if any. */
   session: TillSession | null;
   /**
@@ -430,6 +435,8 @@ export const usePos = create<PosState>()(
       staff: null,
       surface: null,
       tillId: TILLS[0].id,
+      saleSeq: 1000,
+      refundSeq: 2000,
       session: null,
       sessions: [],
       overrides: [],
@@ -971,9 +978,15 @@ export const usePos = create<PosState>()(
         const cashDue = Math.max(0, totals.total - nonCashPaid);
         const change = cashReceived != null ? Math.max(0, cashReceived - cashDue) : undefined;
 
+        // Never below anything this till has already issued, even if
+        // the counter was lost with the local data.
+        const saleSeqNext =
+          Math.max(get().saleSeq, 1000, ...sales.map((s) => docSeq(s.sale_number))) + 1;
+        const saleNumber = docNumber('S', tillCode(tillId, TILLS), saleSeqNext);
+
         const sale: Sale = {
           id: uid(),
-          sale_number: 'S-' + String(1000 + sales.length + 1),
+          sale_number: saleNumber,
           store_id: STORE.id,
           till_id: tillId,
           till_session_id: open?.id ?? '',
@@ -1064,6 +1077,7 @@ export const usePos = create<PosState>()(
         }
 
         set((st) => ({
+          saleSeq: saleSeqNext,
           sales: [sale, ...sales],
           products: nextProducts,
           stockMovements: [...moved.movements, ...st.stockMovements],
@@ -1143,9 +1157,13 @@ export const usePos = create<PosState>()(
           };
         }
 
+        const refundSeqNext =
+          Math.max(get().refundSeq, 2000, ...refunds.map((r) => docSeq(r.refund_number))) + 1;
+        const refundNumber = docNumber('R', tillCode(tillId, TILLS), refundSeqNext);
+
         const refund: Refund = {
           id: uid(),
-          refund_number: 'R-' + String(2000 + refunds.length + 1),
+          refund_number: refundNumber,
           sale_id: sale.id,
           sale_number: sale.sale_number,
           store_id: sale.store_id,
@@ -1167,7 +1185,11 @@ export const usePos = create<PosState>()(
         // same either way, but the ledger tells the true story: it came
         // back, AND it was scrapped. Without both halves, damage
         // reporting has nothing to count.
-        const refundNumber = 'R-' + String(2000 + refunds.length + 1);
+        // Uses the SAME number the refund document carries, minted
+        // above. This used to recompute it from refunds.length, which
+        // happened to agree only because the document did the same
+        // thing — two independent derivations of one identifier, both
+        // wrong across tills.
         const entries = lines.flatMap((l) => [
           {
             product_id: l.product_id,
@@ -1228,6 +1250,7 @@ export const usePos = create<PosState>()(
         }
 
         set((st) => ({
+          refundSeq: refundSeqNext,
           refunds: [refund, ...refunds],
           products: nextProducts,
           stockMovements: [...moved.movements, ...st.stockMovements],
@@ -1411,7 +1434,7 @@ export const usePos = create<PosState>()(
     }),
     {
       name: 'beautypos-v1',
-      storage: createJSONStorage(() => localStorage),
+      storage: persistStorage,
       // v1 persisted the whole catalogue, and a persisted value wins
       // over the compiled default forever. So a browser that ran this
       // app before a product existed keeps the old shelf, and the new
@@ -1436,6 +1459,8 @@ export const usePos = create<PosState>()(
         surface: s.surface,
         overrides: s.overrides,
         tillId: s.tillId,
+        saleSeq: s.saleSeq,
+        refundSeq: s.refundSeq,
         session: s.session,
         sessions: s.sessions,
         products: s.products,

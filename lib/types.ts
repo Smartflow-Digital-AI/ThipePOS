@@ -299,6 +299,49 @@ export function cartTotals(lines: CartLine[], vatRegistered = true) {
   return { subtotal: total - tax_total, discount_total, tax_total, total, gross };
 }
 
+// ─────────────────────────────────────────────────────────────
+// DOCUMENT NUMBERS MUST BE UNIQUE ACROSS TILLS
+//
+// These used to be minted as 'S-' + (1000 + sales.length + 1), which
+// is the count of sales IN THIS BROWSER. With one till that reads
+// fine. With two it is a collision: both tills issue S-1001, the
+// database's `sale_number text not null unique` rejects the second,
+// and pushSale() treats every error as "will retry" — so that sale
+// retries forever and never reaches the books, while the customer
+// walks out holding a printed slip for it.
+//
+// Counting an array was wrong for a second reason: prune or clear the
+// local sales and the next number repeats one already issued by this
+// same till.
+//
+// So: a per-till prefix makes the namespace disjoint, and a persisted
+// counter — never an array length — makes it monotonic. The till
+// cannot ask the server for a number, because the slip has to print
+// before the queue drains, which may be hours later.
+// ─────────────────────────────────────────────────────────────
+
+/** "Till 1" -> "T1". Falls back to the id's tail so it stays unique. */
+export function tillCode(tillId: string, tills: { id: string; name: string }[]): string {
+  const t = tills.find((x) => x.id === tillId);
+  const n = t?.name.match(/(\d+)/)?.[1];
+  if (n) return `T${n}`;
+  // No name to read: the last four of the id still differ per till,
+  // which is all this has to guarantee.
+  return `T${(tillId || 'unknown').slice(-4)}`;
+}
+
+/** The trailing number of a document number, whatever prefix it carries. */
+export function docSeq(docNumber: string): number {
+  const m = (docNumber || '').match(/(\d+)\s*$/);
+  return m ? Number(m[1]) : 0;
+}
+
+/** `T1-S1001`, `T1-R2001`. The type letter keeps sales and refunds
+ *  apart once a till passes its thousandth sale. */
+export function docNumber(kind: 'S' | 'R', code: string, seq: number): string {
+  return `${code}-${kind}${seq}`;
+}
+
 /** Does this shop charge VAT? A VAT number is the only thing that says so. */
 export function isVatRegistered(vatNumber: string | null | undefined): boolean {
   return Boolean((vatNumber ?? '').trim());
