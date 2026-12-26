@@ -8,7 +8,7 @@ import {
 import { usePos } from '@/lib/store';
 import { hardware, isMockDevice } from '@/lib/hardware';
 import { cartTotals, isVatRegistered, money, stockStatus, type Product } from '@/lib/types';
-import { CATEGORIES } from '@/lib/data/seed';
+import { categoryList } from '@/lib/data/seed';
 import { PaymentFlow } from '@/components/pos/PaymentFlow';
 import { Modal } from '@/components/ui/Modal';
 import { MoneyInput } from '@/components/ui/MoneyInput';
@@ -321,7 +321,7 @@ export default function TillPage() {
         </div>
 
         <div className="flex-none px-3 sm:px-5 pb-3 flex gap-1.5 overflow-x-auto scroll">
-          {['All', ...CATEGORIES].map((c) => (
+          {['All', ...categoryList(products)].map((c) => (
             <button
               key={c}
               onClick={() => setCategory(c)}

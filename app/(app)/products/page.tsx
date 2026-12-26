@@ -5,7 +5,7 @@ import { Search, Plus, Pencil, EyeOff, Eye } from 'lucide-react';
 import { usePos } from '@/lib/store';
 import { money, stockStatus } from '@/lib/types';
 import { Page, Table, Segmented } from '@/components/ui/Page';
-import { CATEGORIES } from '@/lib/data/seed';
+import { categoryList } from '@/lib/data/seed';
 import { ProductForm } from '@/components/pos/ProductForm';
 import { setProductActive, fetchCatalogue } from '@/lib/supabase/catalogue';
 import { isSupabaseConfigured } from '@/lib/supabase/client';
@@ -76,7 +76,7 @@ export default function ProductsPage() {
         <Segmented
           value={cat}
           onChange={setCat}
-          options={['All', ...CATEGORIES].map((c) => ({ key: c, label: c }))}
+          options={['All', ...categoryList(products)].map((c) => ({ key: c, label: c }))}
         />
       </div>
 

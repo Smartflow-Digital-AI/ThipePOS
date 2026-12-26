@@ -46,6 +46,38 @@ export const STAFF: Staff[] = [
 
 export const CATEGORIES = ['Hair', 'Nails', 'Cosmetics', 'Skincare', 'Tools'] as const;
 
+// The five above are the SEED's categories, not the shop's. The
+// database keeps categories in their own table and the product form
+// creates a new one the moment someone types it (lookupOrCreate in
+// lib/supabase/catalogue.ts), so a shop that adds "Lashes" or "Wigs"
+// gets it saved correctly — and then cannot filter by it, because the
+// filter chips were built from the list above.
+//
+// That is not hypothetical: every product in the live catalogue today
+// sits under "Test Data", which has no chip, so on the till every chip
+// shows an empty shelf and only "All" finds anything.
+//
+// So the chips come from the catalogue instead. The seed order is kept
+// for the names it knows, because cashiers learn chip positions, and
+// anything new is appended alphabetically rather than jumping around
+// as stock changes.
+export function categoryList(products: { category?: string | null }[]): string[] {
+  const known = CATEGORIES.filter((c) =>
+    products.some((p) => (p.category ?? '').trim() === c)
+  ) as string[];
+
+  const extra = [
+    ...new Set(
+      products
+        .map((p) => (p.category ?? '').trim())
+        .filter((c) => c && !known.includes(c))
+    ),
+  ].sort((a, b) => a.localeCompare(b, 'en-ZA'));
+
+  // An empty or not-yet-synced catalogue still needs something to show.
+  return known.length || extra.length ? [...known, ...extra] : [...CATEGORIES];
+}
+
 // ─────────────────────────────────────────────────────────────
 // PRODUCT IDS ARE THE DATABASE'S IDS.
 //
