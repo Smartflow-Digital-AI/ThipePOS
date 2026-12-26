@@ -82,6 +82,12 @@ export interface SignInResult {
   ok: boolean;
   claims?: Claims;
   error?: string;
+  /** The caller's own staff row, straight from the database.
+   *  signInOffice already fetches this to check is_active, and the
+   *  UI needs it: the office sign-in used to look the person up in
+   *  the compiled seed array, so anyone created through Settings
+   *  could authenticate and then be told no record existed. */
+  identity?: { id: string; full_name: string; role: Role };
 }
 
 async function signIn(email: string, password: string): Promise<SignInResult> {
@@ -161,7 +167,7 @@ export async function signInOffice(email: string, password: string): Promise<Sig
     return { ok: false, error: 'This account is no longer active.' };
   }
 
-  return r;
+  return { ...r, identity: { id: row.id, full_name: row.full_name, role: row.role } };
 }
 
 export async function signOutDevice(): Promise<void> {

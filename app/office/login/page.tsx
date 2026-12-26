@@ -53,10 +53,11 @@ export default function OfficeLoginPage() {
         setError(r.error ?? 'Those details do not match an account with office access');
         return;
       }
-      // The Supabase session is the authority on who this is. The
-      // local store still needs a staff record for the UI — match it
-      // on the email that just authenticated, never on the password.
-      const staff = officeLogin(email, password, { trusted: true });
+      // The Supabase session is the authority on who this is, and
+      // signInOffice has already read their staff row from the
+      // database. Hand it over rather than looking them up in the
+      // compiled seed list, which only ever held the demo accounts.
+      const staff = officeLogin(email, password, { trusted: true, identity: r.identity });
       if (!staff) {
         setError('Signed in, but no staff record matches that address on this device');
         return;

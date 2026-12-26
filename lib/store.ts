@@ -85,7 +85,11 @@ interface PosState {
    * configured it falls back to the seed compare, which is a demo
    * convenience and not a security boundary.
    */
-  officeLogin: (email: string, password: string, opts?: { trusted?: boolean }) => Staff | null;
+  officeLogin: (
+    email: string,
+    password: string,
+    opts?: { trusted?: boolean; identity?: { id: string; full_name: string; role: Role } }
+  ) => Staff | null;
   logout: () => void;
 
   /** A manager approves ONE action. Does NOT change who is signed in. */
@@ -713,16 +717,39 @@ export const usePos = create<PosState>()(
       },
 
       officeLogin: (email, password, opts) => {
-        const e = email.trim().toLowerCase();
-        const found = STAFF.find(
-          (s) =>
-            s.is_active &&
-            OFFICE_ROLES.includes(s.role) &&
-            s.email.toLowerCase() === e &&
-            // Already proven by Supabase Auth — do not second-guess it
-            // against a password that lives in the client bundle.
-            (opts?.trusted || (s.password === password && s.password !== ''))
-        );
+        // The database is the authority whenever there is one — the
+        // same rule tillLogin already follows.
+        //
+        // This used to search the compiled STAFF array by email, so
+        // only the five seeded demo people could ever sign in. Anyone
+        // an admin created in Settings authenticated against Supabase
+        // perfectly well and was then told "no staff record matches
+        // that address on this device", because they were not baked
+        // into the bundle. A shop cannot add its own managers that
+        // way.
+        //
+        // signInOffice has already proven who this is and read their
+        // row, so take it.
+        let found: Staff | null = null;
+
+        if (opts?.identity) {
+          found = OFFICE_ROLES.includes(opts.identity.role)
+            ? staffFromIdentity(opts.identity)
+            : null;
+        } else {
+          const e = email.trim().toLowerCase();
+          found =
+            STAFF.find(
+              (s) =>
+                s.is_active &&
+                OFFICE_ROLES.includes(s.role) &&
+                s.email.toLowerCase() === e &&
+                // Already proven by Supabase Auth — do not second-guess
+                // it against a password that lives in the client bundle.
+                (opts?.trusted || (s.password === password && s.password !== ''))
+            ) ?? null;
+        }
+
         if (!found) return null;
         set((st) => ({
           staff: found,
