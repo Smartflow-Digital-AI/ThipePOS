@@ -52,6 +52,10 @@ const OVERRIDES: Record<DeviceKind, string | undefined> = {
 const PRINT_BRIDGE = process.env.NEXT_PUBLIC_PRINT_BRIDGE_URL || '';
 const PRINT_TOKEN = process.env.NEXT_PUBLIC_PRINT_BRIDGE_TOKEN || '';
 
+// A card terminal this till can actually drive. Set it only once a
+// machine is paired and /api/payments/charge has its Yoco keys.
+const CARD_TERMINAL = process.env.NEXT_PUBLIC_YOCO_TERMINAL_ID || '';
+
 function resolve(kind: DeviceKind): HardwareMode {
   const o = OVERRIDES[kind];
   if (o === 'live') return 'live';
@@ -73,6 +77,18 @@ export function deviceMode(kind: DeviceKind): HardwareMode {
     // itself and report success, so it is mock until a bridge exists.
     if (!PRINT_BRIDGE) return 'mock';
   }
+
+  // A "live" reader with no terminal behind it is the worst of both
+  // worlds: the till runs the integrated flow, /api/payments/charge
+  // answers without Yoco keys, and the cashier is told the CARD was
+  // DECLINED — with a customer standing there whose card is fine.
+  //
+  // Shops that take cards on their own machine, not wired to this
+  // till, are the normal case here. Without a terminal id the reader
+  // is mock, which is what switches the payment screen to asking the
+  // cashier what went through on that machine.
+  if (kind === 'reader' && resolve('reader') === 'live' && !CARD_TERMINAL) return 'mock';
+
   return resolve(kind);
 }
 
