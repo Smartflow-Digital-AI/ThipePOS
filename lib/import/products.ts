@@ -52,6 +52,9 @@ export interface ParsedImport {
   ignoredColumns: string[];
   /** Template sample rows left in the file. Skipped, and said so. */
   examplesSkipped: number;
+  /** Already on the shelf. Skipped rather than refused, so a file can
+   *  be imported again after a partial run without being edited. */
+  alreadyOnShelf: { row: number; name: string; reason: string }[];
 }
 
 /** The marker the template puts in its two sample rows. Left in the
@@ -134,10 +137,11 @@ function mapHeaders(header: string[]): { map: Partial<Record<Field, number>>; ig
  */
 export function parseProductSheet(
   cells: (string | number)[][],
-  existing: { sku: string; barcode: string | null; name: string }[] = []
+  existing: { sku: string; barcode: string | null; name: string; variant?: string }[] = []
 ): ParsedImport {
   const errors: ImportIssue[] = [];
   const rows: ImportRow[] = [];
+  const alreadyOnShelf: ParsedImport['alreadyOnShelf'] = [];
   let examplesSkipped = 0;
 
   const nonEmpty = cells.filter((r) => r.some((c) => String(c ?? '').trim() !== ''));
@@ -147,6 +151,7 @@ export function parseProductSheet(
       errors: [{ row: 1, field: 'row', message: 'The sheet is empty.' }],
       ignoredColumns: [],
       examplesSkipped: 0,
+      alreadyOnShelf: [],
     };
   }
 
@@ -161,7 +166,9 @@ export function parseProductSheet(
       });
     }
   }
-  if (errors.length) return { rows: [], errors, ignoredColumns: ignored, examplesSkipped: 0 };
+  if (errors.length) {
+    return { rows: [], errors, ignoredColumns: ignored, examplesSkipped: 0, alreadyOnShelf: [] };
+  }
 
   const get = (r: (string | number)[], f: Field): string => {
     const i = map[f];
@@ -176,6 +183,9 @@ export function parseProductSheet(
   const seenBarcode = new Map<string, number>();
   const haveSku = new Set(existing.map((p) => p.sku.trim().toLowerCase()).filter(Boolean));
   const haveBarcode = new Set(existing.map((p) => (p.barcode ?? '').trim()).filter(Boolean));
+  const haveName = new Set(
+    existing.map((p) => `${p.name} ${p.variant ?? ''}`.trim().toLowerCase()).filter(Boolean)
+  );
 
   nonEmpty.slice(1).forEach((r, i) => {
     const row = i + 2; // header is row 1, as Excel numbers it
@@ -229,7 +239,10 @@ export function parseProductSheet(
       }
       seenSku.set(key, row);
       if (haveSku.has(key)) {
-        errors.push({ row, field: 'sku', message: `SKU "${sku}" is already on the shelf.` });
+        // Not an error. Importing the same file twice after a partial
+        // run is the normal way to recover, and refusing the whole
+        // file would mean editing it by hand first.
+        alreadyOnShelf.push({ row, name, reason: `SKU ${sku}` });
         return;
       }
     }
@@ -245,9 +258,16 @@ export function parseProductSheet(
       }
       seenBarcode.set(bc.value, row);
       if (haveBarcode.has(bc.value)) {
-        errors.push({ row, field: 'barcode', message: `Barcode ${bc.value} is already on the shelf.` });
+        alreadyOnShelf.push({ row, name, reason: `barcode ${bc.value}` });
         return;
       }
+    }
+
+    // Nothing unique to match on — a product with no SKU and no
+    // barcode is recognised by what it is called.
+    if (haveName.has(`${name} ${get(r, 'variant')}`.trim().toLowerCase())) {
+      alreadyOnShelf.push({ row, name, reason: 'same name' });
+      return;
     }
 
     const num = (f: Field) => {
@@ -275,7 +295,7 @@ export function parseProductSheet(
     });
   });
 
-  return { rows, errors, ignoredColumns: ignored, examplesSkipped };
+  return { rows, errors, ignoredColumns: ignored, examplesSkipped, alreadyOnShelf };
 }
 
 /** The template's headings, in order. Also what the download is built from. */

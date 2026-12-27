@@ -62,10 +62,22 @@ r = sheet(['A','','','6001234567890','','','','10','',''], ['B','','','600123456
 ok('duplicate barcode inside the file refused', r.errors.some(e => /also on row 2/.test(e.message)));
 
 r = parseProductSheet([H, ['A','','SK9','','','','','10','','']], [{ sku: 'sk9', barcode: null, name: 'Existing' }]);
-ok('SKU already on the shelf refused', r.errors.some(e => /already on the shelf/.test(e.message)));
+ok('SKU already on the shelf is SKIPPED, not refused', r.errors.length === 0 && r.rows.length === 0 && r.alreadyOnShelf.length === 1);
 
 r = parseProductSheet([H, ['A','','','6001234567890','','','','10','','']], [{ sku: '', barcode: '6001234567890', name: 'Existing' }]);
-ok('barcode already on the shelf refused', r.errors.some(e => /already on the shelf/.test(e.message)));
+ok('barcode already on the shelf is skipped', r.errors.length === 0 && r.alreadyOnShelf.length === 1);
+
+r = parseProductSheet([H, ['Towel','Large','','','','','','50','','']], [{ sku: '', barcode: null, name: 'Towel', variant: 'Large' }]);
+ok('no SKU, no barcode — matched on name+variant and skipped', r.alreadyOnShelf.length === 1 && r.rows.length === 0);
+
+r = parseProductSheet([H, ['Towel','Small','','','','','','50','','']], [{ sku: '', barcode: null, name: 'Towel', variant: 'Large' }]);
+ok('a different variant of the same name still imports', r.rows.length === 1);
+
+r = parseProductSheet([H,
+  ['A','','SK9','','','','','10','',''],
+  ['B','','SKNEW','','','','','20','','']],
+  [{ sku: 'sk9', barcode: null, name: 'Existing' }]);
+ok('a part-run file re-imports only what is missing', r.rows.length === 1 && r.alreadyOnShelf.length === 1 && r.errors.length === 0);
 
 r = sheet(['Lash Glue','','','','','','','89.99','','']);
 ok('no cost is allowed, with a warning', r.rows.length === 1 && r.rows[0].warnings.length === 1);

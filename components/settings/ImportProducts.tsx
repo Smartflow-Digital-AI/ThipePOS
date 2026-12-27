@@ -65,7 +65,12 @@ export function ImportProducts({ open, onClose }: { open: boolean; onClose: () =
       setParsed(
         parseProductSheet(
           grid,
-          products.map((p) => ({ sku: p.sku, barcode: p.barcode ?? null, name: p.name }))
+          products.map((p) => ({
+            sku: p.sku,
+            barcode: p.barcode ?? null,
+            name: p.name,
+            variant: p.variant,
+          }))
         )
       );
       setPhase('preview');
@@ -177,6 +182,14 @@ export function ImportProducts({ open, onClose }: { open: boolean; onClose: () =
             </div>
           )}
 
+          {parsed.alreadyOnShelf.length > 0 && (
+            <p className="text-xs text-faint">
+              {parsed.alreadyOnShelf.length} already on the shelf and skipped
+              {parsed.alreadyOnShelf.length <= 6
+                ? `: ${parsed.alreadyOnShelf.map((a) => a.name).join(', ')}`
+                : '.'}
+            </p>
+          )}
           {parsed.examplesSkipped > 0 && (
             <p className="text-xs text-faint">
               {parsed.examplesSkipped} example {parsed.examplesSkipped === 1 ? 'row' : 'rows'} from the

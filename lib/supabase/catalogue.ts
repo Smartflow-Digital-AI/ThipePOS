@@ -33,13 +33,13 @@ interface FloorRow {
 }
 
 interface TillRow {
-  id: string; sku: string; barcode: string | null; name: string; variant: string;
+  id: string; sku: string | null; barcode: string | null; name: string; variant: string;
   category: string; brand: string; sell_price: number; reorder_level: number;
   is_active: boolean; stock: number | null;
 }
 
 interface OfficeRow {
-  id: string; sku: string; barcode: string | null; name: string; variant: string;
+  id: string; sku: string | null; barcode: string | null; name: string; variant: string;
   cost_price: number; sell_price: number; reorder_level: number; is_active: boolean;
   categories: { name: string } | null;
   brands: { name: string } | null;
@@ -90,7 +90,7 @@ export async function fetchCatalogue(): Promise<CatalogueResult> {
       partial: true,
       products: (data as TillRow[]).map((r) => ({
         id: r.id,
-        sku: r.sku,
+        sku: r.sku ?? '',
         barcode: r.barcode ?? '',
         name: r.name,
         variant: r.variant,
@@ -121,7 +121,7 @@ export async function fetchCatalogue(): Promise<CatalogueResult> {
     ok: true,
     products: (data as unknown as OfficeRow[]).map((r) => ({
       id: r.id,
-      sku: r.sku,
+      sku: r.sku ?? '',
       barcode: r.barcode ?? '',
       name: r.name,
       variant: r.variant,
@@ -187,7 +187,11 @@ export async function saveProduct(
   ]);
 
   const row = {
-    sku: draft.sku.trim(),
+    // A blank SKU must be NULL, not '': the column is unique, so the
+    // second product without a code would collide with the first.
+    // Exactly the barcode bug below, found by the first bulk import —
+    // one product in, 1,370 rejected. Needs migration 0011.
+    sku: draft.sku.trim() || null,
     // A blank barcode must be NULL, not '': the column is unique, and
     // the second product without a barcode would collide with the first.
     barcode: draft.barcode.trim() || null,
