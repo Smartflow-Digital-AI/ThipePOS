@@ -154,6 +154,26 @@ export function CloseTillButton({
                   <span className="num">{money(result.counted)}</span>
                 </div>
               </div>
+              {/* CARD IS NOT IN THE DRAWER.
+                  The shop's card machine is not wired to this till, so
+                  nothing here can prove a card sale happened — the
+                  cashier typed it. This figure exists to be held
+                  against the machine's own end-of-day report, and that
+                  comparison is the only check there is on card takings.
+                  Kept out of the cash maths above on purpose: adding it
+                  would make the drawer look over by the card total. */}
+              {(t?.cardIn ?? 0) > 0 && (
+                <div className="rounded-lg bg-raised border border-line px-3.5 py-3 mb-5 text-left">
+                  <div className="flex justify-between font-medium text-sm">
+                    <span>Card sales this shift</span>
+                    <span className="num">{money(t!.cardIn)}</span>
+                  </div>
+                  <p className="text-2xs text-dim leading-relaxed mt-1.5">
+                    Not in the drawer. Check this against the card machine&rsquo;s own
+                    end-of-day total before you file the cash-up.
+                  </p>
+                </div>
+              )}
               {result.variance !== 0 && (
                 <p className="text-sm text-dim mb-6">
                   {result.variance < 0

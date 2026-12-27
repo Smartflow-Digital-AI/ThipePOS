@@ -17,7 +17,15 @@ import { STORE, TILLS } from '@/lib/data/seed';
 import { publish } from '@/lib/customer-display';
 import { holdPaidScreen } from '@/components/pos/CustomerDisplayBridge';
 
-type Step = 'method' | 'voucher' | 'cash' | 'card' | 'split_card' | 'split_cash' | 'done';
+type Step =
+  | 'method'
+  | 'voucher'
+  | 'cash'
+  | 'card'
+  | 'card_manual'
+  | 'split_card'
+  | 'split_cash'
+  | 'done';
 
 export function PaymentFlow({ open, onClose }: { open: boolean; onClose: () => void }) {
   const cart = usePos((s) => s.cart);
@@ -29,6 +37,21 @@ export function PaymentFlow({ open, onClose }: { open: boolean; onClose: () => v
 
   const totals = cartTotals(cart, isVatRegistered(usePos.getState().storeInfo.vat_number));
   const hw = hardware();
+
+  // CARD WITHOUT AN INTEGRATION
+  //
+  // The shop runs its own card machine, standing on the counter and
+  // not wired to this till. So the cashier swipes there and then
+  // tells the POS what went on the card: the amount is typed, no
+  // reader is called, and no reference or last-4 exists to record.
+  //
+  // The totals still have to add up, which is the whole point — the
+  // card figure at cash-up is what gets held against the machine's own
+  // end-of-day report.
+  //
+  // The moment a real terminal is configured this flips back to the
+  // integrated flow by itself, with nothing to undo.
+  const manualCard = isMockDevice('reader');
 
   // Receipt details come from the database, not the bundle — the
   // admin edits them in Settings and every till picks them up.
@@ -171,6 +194,26 @@ export function PaymentFlow({ open, onClose }: { open: boolean; onClose: () => v
       setPrintError(printed.ok ? '' : printed.error ?? 'Receipt did not print.');
     },
     [completeSale, hw, voucherPart, voucherCode, redeemVoucher]
+  );
+
+  // ── card taken on the shop's own machine ────────────────────────
+  const recordManualCard = useCallback(
+    async (amount: number, thenCash: number) => {
+      setError('');
+      // No card_reference and no card_last4: nothing read the card, so
+      // inventing either would put a number on the slip that matches
+      // nothing on the machine's report.
+      const cardPayment: PaymentPart = { method: 'card', amount };
+
+      if (thenCash > 0) {
+        setCardPart(amount);
+        setCardLeg(cardPayment);
+        setStep('split_cash');
+        return;
+      }
+      await finish([cardPayment]);
+    },
+    [finish]
   );
 
   // ── card charge ─────────────────────────────────────────────────
@@ -381,6 +424,10 @@ export function PaymentFlow({ open, onClose }: { open: boolean; onClose: () => v
               label="Card"
               primary
               onClick={() => {
+                if (manualCard) {
+                  setStep('card_manual');
+                  return;
+                }
                 setStep('card');
                 runCard(due, 0);
               }}
@@ -570,11 +617,42 @@ export function PaymentFlow({ open, onClose }: { open: boolean; onClose: () => v
               onClick={() => {
                 const card = cashCents;
                 setCashCents(0);
+                if (manualCard) {
+                  void recordManualCard(card, due - card);
+                  return;
+                }
                 setStep('card');
                 runCard(card, due - card);
               }}
             >
-              Charge card {money(cashCents)}
+              {manualCard ? 'Card' : 'Charge card'} {money(cashCents)}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* ══ STEP: card taken on the shop's own machine ══════════ */}
+      {step === 'card_manual' && (
+        <div className="p-5">
+          <div className="text-center mb-5">
+            <div className="text-2xs uppercase tracking-wider text-dim mb-1">Put through on the card machine</div>
+            <div className="text-4xl font-semibold num">{money(due)}</div>
+          </div>
+
+          <p className="text-sm text-dim text-center mb-5">
+            Take the payment on the card machine first. Only press Paid once it has
+            actually gone through on the machine.
+          </p>
+
+          <div className="flex gap-3">
+            <button className="btn-ghost flex-1" onClick={() => setStep('method')}>
+              <ArrowLeft size={15} /> Back
+            </button>
+            <button
+              className="btn-primary btn-lg flex-[2]"
+              onClick={() => void recordManualCard(due, 0)}
+            >
+              Paid {money(due)} by card
             </button>
           </div>
         </div>
