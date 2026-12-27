@@ -8,6 +8,7 @@ import { usePos } from '@/lib/store';
 import { isSupabaseConfigured } from '@/lib/supabase/client';
 import { currentClaims } from '@/lib/supabase/auth';
 import { ConnectTill } from '@/components/pos/ConnectTill';
+import { hasStoredSession } from '@/lib/supabase/auth';
 import { ThemeToggle } from '@/components/ui/ThemeToggle';
 import { TILLS, STORE, STAFF } from '@/lib/data/seed';
 import { TILL_ROLES } from '@/lib/types';
@@ -33,9 +34,13 @@ export default function LoginPage() {
 
   // null = still checking. Avoids flashing the connect screen at a
   // till that is already connected.
-  const [connected, setConnected] = useState<boolean | null>(
+  // null = still checking. 'unverified' = this machine HAS a stored
+  // session but we could not confirm it just now, which is a retry,
+  // never a demand for the till's password.
+  const [connected, setConnected] = useState<boolean | null | 'unverified'>(
     isSupabaseConfigured ? null : true
   );
+  const [recheck, setRecheck] = useState(0);
   // When the till account names its own till, this machine is that
   // till and the picker goes away. Only an unclaimed setup (no
   // database, or a till account without till_id) still chooses.
@@ -44,20 +49,42 @@ export default function LoginPage() {
   useEffect(() => {
     if (!isSupabaseConfigured) return;
     let alive = true;
-    void currentClaims().then((c) => {
-      if (!alive) return;
-      setConnected(Boolean(c?.storeId && c.posRole));
-      if (c?.tillId) {
-        setClaimedTill(c.tillId);
-        // Correct a browser that was pointed at the wrong till before
-        // the account started naming one.
-        if (usePos.getState().tillId !== c.tillId) setTill(c.tillId);
+
+    const look = async () => {
+      let c = await currentClaims();
+      // A token that has sat unused for days needs renewing, and that
+      // call can lose a race with a slow shop connection. One quiet
+      // retry costs a second and saves a cashier being shown a
+      // credentials screen on a till that is perfectly well connected.
+      if (!c?.storeId && hasStoredSession()) {
+        await new Promise((r) => setTimeout(r, 1200));
+        if (!alive) return;
+        c = await currentClaims();
       }
-    });
+      if (!alive) return;
+
+      if (c?.storeId && c.posRole) {
+        setConnected(true);
+        if (c.tillId) {
+          setClaimedTill(c.tillId);
+          // Correct a browser that was pointed at the wrong till
+          // before the account started naming one.
+          if (usePos.getState().tillId !== c.tillId) setTill(c.tillId);
+        }
+        return;
+      }
+
+      // Never connected here → the admin really does have to connect
+      // it. Connected before but unconfirmed now → say so and offer a
+      // retry; do not ask a cashier for a password they do not have.
+      setConnected(hasStoredSession() ? 'unverified' : false);
+    };
+
+    void look();
     return () => {
       alive = false;
     };
-  }, [setTill]);
+  }, [setTill, recheck]);
 
   const press = useCallback((d: string) => {
     setError('');
@@ -70,10 +97,26 @@ export default function LoginPage() {
     let alive = true;
 
     void (async () => {
-      const staff = await tillLogin(pin);
+      const res = await tillLogin(pin);
       if (!alive) return;
-      if (staff) {
+      if (res.ok) {
         router.push('/till');
+        return;
+      }
+
+      // A till that cannot check a PIN is not a cashier's problem,
+      // and must not be reported as one.
+      if (res.reason !== 'wrong_pin') {
+        setError(
+          res.reason === 'not_connected'
+            ? 'This till is not connected to the shop. Refresh the page — if it asks again, an admin must reconnect it.'
+            : 'Cannot reach the shop right now. Refresh and try again.'
+        );
+        setTimeout(() => {
+          if (!alive) return;
+          setPin('');
+          settled.current = false;
+        }, 2600);
         return;
       }
       // With a database, the PIN is checked server-side and the app
@@ -84,6 +127,7 @@ export default function LoginPage() {
       const known = isSupabaseConfigured
         ? undefined
         : STAFF.find((s) => s.pin === pin && s.is_active);
+
       setError(
         known && !TILL_ROLES.includes(known.role)
           ? 'Stock controllers sign in to the back office, not the till'
@@ -111,6 +155,24 @@ export default function LoginPage() {
   }, [press]);
 
   if (connected === null) return null;
+
+  if (connected === 'unverified') {
+    return (
+      <div className="min-h-[100dvh] flex flex-col items-center justify-center p-6 text-center">
+        <div className="card p-6 max-w-sm flex flex-col gap-3">
+          <h1 className="font-semibold">Reconnecting this till…</h1>
+          <p className="text-sm text-dim">
+            This machine is set up, but the shop could not be reached just now.
+            Selling still works — sales are saved here and sent when the
+            connection is back.
+          </p>
+          <button className="btn-primary" onClick={() => { setConnected(null); setRecheck((n) => n + 1); }}>
+            Try again
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   if (!connected) {
     return (

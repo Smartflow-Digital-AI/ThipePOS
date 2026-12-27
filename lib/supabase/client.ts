@@ -1,5 +1,11 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 
+/** Where supabase-js keeps this browser's session. Exported so the
+ *  till can tell "this machine was never connected" from "the token
+ *  is there but could not be refreshed just now" — two situations
+ *  that need very different screens. */
+export const AUTH_STORAGE_KEY = 'beautypos-auth';
+
 // The app runs perfectly well with no Supabase configured — it uses
 // local state only. Wire the env vars up and sync starts working.
 
@@ -22,7 +28,7 @@ export function supabase(): SupabaseClient | null {
         persistSession: true,
         autoRefreshToken: true,
         detectSessionInUrl: false,
-        storageKey: 'beautypos-auth',
+        storageKey: AUTH_STORAGE_KEY,
       },
     });
   }

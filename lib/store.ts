@@ -17,7 +17,14 @@ import {
   normalisePhone, pointsFor, POINTS_PER_VOUCHER, VOUCHER_RAND_PER_REDEMPTION,
 } from '@/lib/types';
 import { PRODUCTS, STORE, TILLS, STAFF } from '@/lib/data/seed';
-import { verifyPin, type StoreDetails } from '@/lib/supabase/admin';
+import { verifyPin, verifyPinDetailed, type StoreDetails } from '@/lib/supabase/admin';
+
+/** Why a till sign-in did or did not happen. The pad needs the
+ *  difference: a wrong PIN is the cashier's to fix, a disconnected or
+ *  unreachable till is not. */
+export type TillLoginResult =
+  | { ok: true; staff: Staff }
+  | { ok: false; reason: 'wrong_pin' | 'not_connected' | 'unreachable' };
 import { buildDemo } from '@/lib/data/demo';
 import { isSupabaseConfigured } from '@/lib/supabase/client';
 
@@ -77,7 +84,7 @@ interface PosState {
 
   // ── actions: auth & till ──
   /** PIN at the counter. Opens a TILL session only. */
-  tillLogin: (pin: string) => Promise<Staff | null>;
+  tillLogin: (pin: string) => Promise<TillLoginResult>;
   /** Email + password from a laptop. Opens an OFFICE session only. */
   /**
    * `trusted` means Supabase Auth has ALREADY verified this person and
@@ -695,11 +702,19 @@ export const usePos = create<PosState>()(
         let found: Staff | null = null;
 
         if (isSupabaseConfigured) {
-          const id = await verifyPin(pin);
-          if (id === undefined) return null; // cannot reach the database
-          if (id === null) return null;      // wrong PIN
-          if (!TILL_ROLES.includes(id.role)) return null;
-          found = staffFromIdentity(id);
+          const check = await verifyPinDetailed(pin);
+          if (!check.ok) {
+            // 'not_connected' and 'unreachable' are about the device,
+            // not the person. Saying "PIN not recognised" to a cashier
+            // whose PIN is perfectly good sends them retyping it.
+            if (check.reason !== 'wrong_pin') return { ok: false, reason: check.reason };
+            return { ok: false, reason: 'wrong_pin' };
+          }
+          // A stock controller's PIN is a real PIN for the wrong
+          // surface. Still answered as 'wrong_pin': naming the role
+          // would confirm to a guesser that the digits are live.
+          if (!TILL_ROLES.includes(check.identity.role)) return { ok: false, reason: 'wrong_pin' };
+          found = staffFromIdentity(check.identity);
         } else {
           found =
             STAFF.find(
@@ -707,13 +722,14 @@ export const usePos = create<PosState>()(
             ) ?? null;
         }
 
-        if (!found) return null;
+        if (!found) return { ok: false, reason: 'wrong_pin' };
+        const who = found;
         set((st) => ({
-          staff: found,
+          staff: who,
           surface: 'till',
-          logins: [openLogin(found, 'till', st.tillId), ...closeOpenLogins(st.logins)],
+          logins: [openLogin(who, 'till', st.tillId), ...closeOpenLogins(st.logins)],
         }));
-        return found;
+        return { ok: true, staff: who };
       },
 
       officeLogin: (email, password, opts) => {

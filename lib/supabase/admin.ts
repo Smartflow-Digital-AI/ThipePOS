@@ -139,15 +139,45 @@ export interface PinIdentity {
  * no database to ask — the caller must tell those apart, because
  * "wrong PIN" and "offline" need different handling at a till.
  */
-export async function verifyPin(pin: string): Promise<PinIdentity | null | undefined> {
-  if (!isSupabaseConfigured) return undefined;
+/** Why a PIN did not get someone in.
+ *
+ *  These used to collapse into one "no": the pad said "PIN not
+ *  recognised" whether the PIN was wrong or the till had no store
+ *  claim on its session. A cashier then retypes a correct PIN over
+ *  and over on a morning when the real problem is the device. */
+export type PinCheck =
+  | { ok: true; identity: PinIdentity }
+  | { ok: false; reason: 'wrong_pin' }
+  | { ok: false; reason: 'not_connected' }
+  | { ok: false; reason: 'unreachable' };
+
+export async function verifyPinDetailed(pin: string): Promise<PinCheck> {
+  if (!isSupabaseConfigured) return { ok: false, reason: 'unreachable' };
   const sb = supabase();
-  if (!sb) return undefined;
+  if (!sb) return { ok: false, reason: 'unreachable' };
+
   const { data, error } = await sb.rpc('verify_pin', { p_pin: pin });
-  if (error) return undefined;
+  if (error) {
+    // verify_pin raises 42501 'This device is not connected to a store'
+    // when the session carries no store claim. Anything else is the
+    // network or the database, and is not the cashier's fault either.
+    const notConnected =
+      error.code === '42501' || /not connected to a store/i.test(error.message ?? '');
+    return { ok: false, reason: notConnected ? 'not_connected' : 'unreachable' };
+  }
+
   const row = Array.isArray(data) ? data[0] : data;
-  if (!row) return null;
-  return { id: row.id, full_name: row.full_name, role: row.role as Role };
+  if (!row) return { ok: false, reason: 'wrong_pin' };
+  return { ok: true, identity: { id: row.id, full_name: row.full_name, role: row.role as Role } };
+}
+
+/** The original shape, for callers that only need yes/no/cannot-tell:
+ *  identity, null for a wrong PIN, undefined when the check could not
+ *  be made at all. */
+export async function verifyPin(pin: string): Promise<PinIdentity | null | undefined> {
+  const r = await verifyPinDetailed(pin);
+  if (r.ok) return r.identity;
+  return r.reason === 'wrong_pin' ? null : undefined;
 }
 
 // ─── office logins ────────────────────────────────────────────────

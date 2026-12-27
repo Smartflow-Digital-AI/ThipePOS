@@ -25,7 +25,7 @@
 //  holder of the token can edit it and promote themselves.
 // ═══════════════════════════════════════════════════════════════════
 
-import { supabase, isSupabaseConfigured } from './client';
+import { supabase, isSupabaseConfigured, AUTH_STORAGE_KEY } from './client';
 import type { Role } from '@/lib/types';
 
 export type PosRole = 'till' | 'cashier' | 'stock_controller' | 'manager' | 'admin';
@@ -178,4 +178,22 @@ export async function signOutDevice(): Promise<void> {
 export function posRoleToRole(p: PosRole | null): Role | null {
   if (p === 'admin' || p === 'manager' || p === 'stock_controller' || p === 'cashier') return p;
   return null;
+}
+
+/** Has this browser ever been connected to a till?
+ *
+ *  getSession() can come back empty when a stored token simply could
+ *  not be refreshed — a slow morning network is enough. Demanding the
+ *  till's email and password at that point is wrong twice over: the
+ *  cashier does not have them, and the device is in fact connected.
+ *  This looks at what is on disk rather than what the network says. */
+export function hasStoredSession(): boolean {
+  if (typeof localStorage === 'undefined') return false;
+  try {
+    const raw = localStorage.getItem(AUTH_STORAGE_KEY);
+    return Boolean(raw && raw.length > 20);
+  } catch {
+    // Private mode, or storage blocked. Cannot tell; assume not.
+    return false;
+  }
 }
