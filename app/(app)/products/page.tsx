@@ -1,12 +1,13 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import { Search, Plus, Pencil, EyeOff, Eye } from 'lucide-react';
+import { Search, Plus, Pencil, EyeOff, Eye, Upload } from 'lucide-react';
 import { usePos } from '@/lib/store';
 import { money, stockStatus } from '@/lib/types';
 import { Page, Table, Segmented } from '@/components/ui/Page';
 import { categoryList } from '@/lib/data/seed';
 import { ProductForm } from '@/components/pos/ProductForm';
+import { ImportProducts } from '@/components/settings/ImportProducts';
 import { setProductActive, fetchCatalogue } from '@/lib/supabase/catalogue';
 import { isSupabaseConfigured } from '@/lib/supabase/client';
 import type { Product } from '@/lib/types';
@@ -16,6 +17,7 @@ export default function ProductsPage() {
   const setCatalogue = usePos((s) => s.setCatalogue);
   const [q, setQ] = useState('');
   const [cat, setCat] = useState('All');
+  const [importing, setImporting] = useState(false);
   const [editing, setEditing] = useState<Product | null>(null);
   const [adding, setAdding] = useState(false);
 
@@ -49,18 +51,32 @@ export default function ProductsPage() {
       title="Products"
       subtitle={`${products.length} products in the catalogue`}
       actions={
-        <button
-          className="btn-primary"
-          onClick={() => setAdding(true)}
-          disabled={!isSupabaseConfigured}
-          title={
-            isSupabaseConfigured
-              ? undefined
-              : 'Connect Supabase first — there is nowhere to save a product to'
-          }
-        >
-          <Plus size={15} /> Add product
-        </button>
+        <>
+          <button
+            className="btn-ghost"
+            onClick={() => setImporting(true)}
+            disabled={!isSupabaseConfigured}
+            title={
+              isSupabaseConfigured
+                ? 'Add many products at once from a spreadsheet'
+                : 'Connect Supabase first — there is nowhere to save products to'
+            }
+          >
+            <Upload size={15} /> Import
+          </button>
+          <button
+            className="btn-primary"
+            onClick={() => setAdding(true)}
+            disabled={!isSupabaseConfigured}
+            title={
+              isSupabaseConfigured
+                ? undefined
+                : 'Connect Supabase first — there is nowhere to save a product to'
+            }
+          >
+            <Plus size={15} /> Add product
+          </button>
+        </>
       }
     >
       <div className="flex flex-col sm:flex-row gap-2 mb-4">
@@ -151,6 +167,7 @@ export default function ProductsPage() {
         })}
       </Table>
 
+      <ImportProducts open={importing} onClose={() => setImporting(false)} />
       <ProductForm open={adding} onClose={() => setAdding(false)} />
       <ProductForm
         open={editing !== null}

@@ -1,0 +1,293 @@
+// ═══════════════════════════════════════════════════════════════════
+//  BULK PRODUCT IMPORT — parsing and checking, with no database in it
+//
+//  Typing 200 products by hand is a day's work and a hundred chances
+//  to fat-finger a price. This reads the shop's own spreadsheet
+//  instead.
+//
+//  Everything here is pure: a sheet in, rows and complaints out. The
+//  writing is done by saveProduct(), the same path the Add Product
+//  form uses — so categories and brands are created the same way,
+//  blank barcodes become NULL the same way, and opening stock lands
+//  as a ledger movement the same way. An importer with its own
+//  INSERT would drift from the form within a month.
+// ═══════════════════════════════════════════════════════════════════
+
+import type { ProductDraft } from '@/lib/supabase/catalogue';
+
+/** What the template's columns are called, lowercased for matching. */
+const COLUMNS = {
+  name: ['name', 'product', 'product name'],
+  variant: ['variant', 'size', 'shade', 'colour', 'color'],
+  sku: ['sku', 'code', 'item code'],
+  barcode: ['barcode', 'ean', 'upc'],
+  category: ['category'],
+  brand: ['brand'],
+  cost: ['cost', 'cost price', 'cost_price', 'buy price'],
+  sell: ['sell', 'sell price', 'sell_price', 'price', 'retail', 'retail price'],
+  stock: ['opening stock', 'stock', 'qty', 'quantity', 'on hand'],
+  reorder: ['alert below', 'reorder', 'reorder level', 'min', 'minimum'],
+} as const;
+
+type Field = keyof typeof COLUMNS;
+
+export interface ImportIssue {
+  /** 1-based row number AS THE SHOP SEES IT in Excel, header included. */
+  row: number;
+  field?: Field | 'row';
+  message: string;
+}
+
+export interface ImportRow {
+  row: number;
+  draft: ProductDraft;
+  /** Something odd that is not fatal — shown in the preview. */
+  warnings: string[];
+}
+
+export interface ParsedImport {
+  rows: ImportRow[];
+  errors: ImportIssue[];
+  /** Header names we did not recognise, so the shop can see what was ignored. */
+  ignoredColumns: string[];
+  /** Template sample rows left in the file. Skipped, and said so. */
+  examplesSkipped: number;
+}
+
+/** The marker the template puts in its two sample rows. Left in the
+ *  file, they would import as two nonsense products — so they are
+ *  skipped rather than trusted to be deleted. */
+const EXAMPLE_MARKER = 'example — delete this row';
+
+/** Money arrives as rands and is stored as whole cents.
+ *
+ *  Math.round is not decoration: 12.99 * 100 is 1298.9999999999998 in
+ *  IEEE 754, and |0 would store R12.98. One cent per product, on every
+ *  product, forever. */
+export function randsToCents(v: string | number): number | null {
+  if (typeof v === 'number') {
+    if (!Number.isFinite(v)) return null;
+    return Math.round(v * 100);
+  }
+  const cleaned = String(v)
+    .replace(/[Rr\s\u00a0]/g, '')      // R 129,00 and non-breaking spaces
+    .replace(/,(\d{1,2})$/, '.$1')      // 129,00 → 129.00 (SA decimal comma)
+    .replace(/,/g, '');                 // 1,299.00 → 1299.00 (thousands)
+  if (cleaned === '') return null;
+  const n = Number(cleaned);
+  if (!Number.isFinite(n)) return null;
+  return Math.round(n * 100);
+}
+
+/** Barcodes are digit strings, never numbers.
+ *
+ *  Excel turns 6001234567890 into 6.00123e+12 and eats the leading
+ *  zero off 0601234567890. Both make the product unscannable, which
+ *  is the one thing a barcode has to do. */
+export function readBarcode(v: string | number): { value: string; warning?: string } {
+  if (v === null || v === undefined) return { value: '' };
+  const raw = String(v).trim();
+  if (raw === '') return { value: '' };
+
+  if (/e\+/i.test(raw)) {
+    return {
+      value: '',
+      warning:
+        'Excel stored this barcode as a number and lost digits. Format the barcode column as Text and enter it again.',
+    };
+  }
+  if (!/^\d+$/.test(raw)) {
+    return { value: raw, warning: 'Barcode has characters that are not digits.' };
+  }
+  if (raw.length < 8 || raw.length > 14) {
+    return { value: raw, warning: `Barcode is ${raw.length} digits — most are 8 to 14.` };
+  }
+  return { value: raw };
+}
+
+const norm = (s: string) => s.trim().toLowerCase().replace(/\s+/g, ' ');
+
+/** Match the sheet's header row onto our fields. */
+function mapHeaders(header: string[]): { map: Partial<Record<Field, number>>; ignored: string[] } {
+  const map: Partial<Record<Field, number>> = {};
+  const ignored: string[] = [];
+
+  header.forEach((raw, i) => {
+    const h = norm(raw);
+    if (!h) return;
+    const field = (Object.keys(COLUMNS) as Field[]).find((f) =>
+      (COLUMNS[f] as readonly string[]).includes(h)
+    );
+    if (field === undefined) ignored.push(raw.trim());
+    else if (map[field] === undefined) map[field] = i;
+  });
+
+  return { map, ignored };
+}
+
+/**
+ * Turn a sheet into drafts.
+ *
+ * `cells[0]` is the header row. Everything is checked before anything
+ * is written, because half an import is worse than none: the shop
+ * cannot tell which half landed.
+ */
+export function parseProductSheet(
+  cells: (string | number)[][],
+  existing: { sku: string; barcode: string | null; name: string }[] = []
+): ParsedImport {
+  const errors: ImportIssue[] = [];
+  const rows: ImportRow[] = [];
+  let examplesSkipped = 0;
+
+  const nonEmpty = cells.filter((r) => r.some((c) => String(c ?? '').trim() !== ''));
+  if (nonEmpty.length === 0) {
+    return {
+      rows: [],
+      errors: [{ row: 1, field: 'row', message: 'The sheet is empty.' }],
+      ignoredColumns: [],
+      examplesSkipped: 0,
+    };
+  }
+
+  const { map, ignored } = mapHeaders((nonEmpty[0] ?? []).map((c) => String(c ?? '')));
+
+  for (const need of ['name', 'sell'] as Field[]) {
+    if (map[need] === undefined) {
+      errors.push({
+        row: 1,
+        field: need,
+        message: `No "${need === 'sell' ? 'Sell price' : 'Name'}" column found. Use the template's headings.`,
+      });
+    }
+  }
+  if (errors.length) return { rows: [], errors, ignoredColumns: ignored, examplesSkipped: 0 };
+
+  const get = (r: (string | number)[], f: Field): string => {
+    const i = map[f];
+    if (i === undefined) return '';
+    return String(r[i] ?? '').trim();
+  };
+
+  // Collisions WITHIN the sheet as well as against the shelf: a file
+  // listing the same SKU twice would otherwise create two products
+  // and the second scan would be ambiguous forever.
+  const seenSku = new Map<string, number>();
+  const seenBarcode = new Map<string, number>();
+  const haveSku = new Set(existing.map((p) => p.sku.trim().toLowerCase()).filter(Boolean));
+  const haveBarcode = new Set(existing.map((p) => (p.barcode ?? '').trim()).filter(Boolean));
+
+  nonEmpty.slice(1).forEach((r, i) => {
+    const row = i + 2; // header is row 1, as Excel numbers it
+    const warnings: string[] = [];
+
+    const name = get(r, 'name');
+    if (!name) {
+      errors.push({ row, field: 'name', message: 'No product name.' });
+      return;
+    }
+    if (name.toLowerCase().startsWith(EXAMPLE_MARKER)) {
+      examplesSkipped++;
+      return;
+    }
+
+    const sell = randsToCents(get(r, 'sell'));
+    if (sell === null) {
+      errors.push({ row, field: 'sell', message: `"${name}" has no selling price.` });
+      return;
+    }
+    if (sell <= 0) {
+      errors.push({ row, field: 'sell', message: `"${name}" sells for ${get(r, 'sell')}.` });
+      return;
+    }
+
+    const costRaw = get(r, 'cost');
+    const cost = costRaw === '' ? 0 : randsToCents(costRaw);
+    if (cost === null) {
+      errors.push({ row, field: 'cost', message: `"${name}" has a cost price that is not a number.` });
+      return;
+    }
+    if (cost > sell) {
+      errors.push({
+        row,
+        field: 'cost',
+        message: `"${name}" costs more than it sells for. It would lose money on every scan.`,
+      });
+      return;
+    }
+    if (costRaw === '') warnings.push('No cost price — margin and the discount floor cannot be worked out.');
+
+    const bc = readBarcode(get(r, 'barcode'));
+    if (bc.warning) warnings.push(bc.warning);
+
+    const sku = get(r, 'sku');
+    if (sku) {
+      const key = sku.toLowerCase();
+      if (seenSku.has(key)) {
+        errors.push({ row, field: 'sku', message: `SKU "${sku}" is also on row ${seenSku.get(key)}.` });
+        return;
+      }
+      seenSku.set(key, row);
+      if (haveSku.has(key)) {
+        errors.push({ row, field: 'sku', message: `SKU "${sku}" is already on the shelf.` });
+        return;
+      }
+    }
+
+    if (bc.value) {
+      if (seenBarcode.has(bc.value)) {
+        errors.push({
+          row,
+          field: 'barcode',
+          message: `Barcode ${bc.value} is also on row ${seenBarcode.get(bc.value)}.`,
+        });
+        return;
+      }
+      seenBarcode.set(bc.value, row);
+      if (haveBarcode.has(bc.value)) {
+        errors.push({ row, field: 'barcode', message: `Barcode ${bc.value} is already on the shelf.` });
+        return;
+      }
+    }
+
+    const num = (f: Field) => {
+      const v = get(r, f);
+      if (v === '') return 0;
+      const n = Number(v.replace(/[\s\u00a0]/g, ''));
+      return Number.isFinite(n) && n >= 0 ? Math.round(n) : 0;
+    };
+
+    rows.push({
+      row,
+      warnings,
+      draft: {
+        name,
+        variant: get(r, 'variant'),
+        sku,
+        barcode: bc.value,
+        category: get(r, 'category'),
+        brand: get(r, 'brand'),
+        cost_price: cost,
+        sell_price: sell,
+        reorder_level: num('reorder'),
+        opening_stock: num('stock'),
+      },
+    });
+  });
+
+  return { rows, errors, ignoredColumns: ignored, examplesSkipped };
+}
+
+/** The template's headings, in order. Also what the download is built from. */
+export const TEMPLATE_HEADERS = [
+  'Name',
+  'Variant',
+  'SKU',
+  'Barcode',
+  'Category',
+  'Brand',
+  'Cost',
+  'Sell price',
+  'Opening stock',
+  'Alert below',
+] as const;
