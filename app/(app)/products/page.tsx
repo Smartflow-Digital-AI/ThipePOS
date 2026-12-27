@@ -80,7 +80,12 @@ export default function ProductsPage() {
       }
     >
       <div className="flex flex-col sm:flex-row gap-2 mb-4">
-        <div className="relative flex-1 sm:max-w-xs">
+        {/* The search box keeps its width. The category row grew from
+            five chips to one per category in the catalogue, and as a
+            plain flex sibling it pushed the search down to a few
+            characters — min-w-0 lets it scroll inside its own space
+            instead of eating everyone else's. */}
+        <div className="relative w-full sm:w-80 sm:flex-none">
           <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-faint" />
           <input
             className="input pl-9"
@@ -89,11 +94,13 @@ export default function ProductsPage() {
             onChange={(e) => setQ(e.target.value)}
           />
         </div>
-        <Segmented
-          value={cat}
-          onChange={setCat}
-          options={['All', ...categoryList(products)].map((c) => ({ key: c, label: c }))}
-        />
+        <div className="min-w-0 flex-1">
+          <Segmented
+            value={cat}
+            onChange={setCat}
+            options={['All', ...categoryList(products)].map((c) => ({ key: c, label: c }))}
+          />
+        </div>
       </div>
 
       <Table head={[

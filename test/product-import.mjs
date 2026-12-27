@@ -102,5 +102,39 @@ r = sheet(['EXAMPLE — delete this row','x','','','','','45','129','',''], ['To
 ok('template sample rows are skipped, not imported', r.rows.length === 1 && r.examplesSkipped === 1, `rows=${r.rows.length} skipped=${r.examplesSkipped}`);
 ok('  and the real row survives', r.rows[0]?.draft.name === 'Towel');
 
+// ── updating what is already here ────────────────────────────────
+const SHELF = [{ id: 'p1', sku: 'SK1', barcode: '6001234567890', name: 'Towel', variant: 'Large',
+                 category: 'Tools', brand: 'Acme', cost_price: 2000, sell_price: 5000, reorder_level: 2 }];
+
+r = parseProductSheet([H, ['Towel','Large','SK1','','','','','50','','']], SHELF);
+ok('identical row is a skip, not an update', r.updates.length === 0 && r.alreadyOnShelf.length === 1 && r.rows.length === 0);
+
+r = parseProductSheet([H, ['Towel','Large','SK1','','','','25','50','','']], SHELF);
+ok('a new cost price is an update', r.updates.length === 1 && r.updates[0].changes[0].field === 'cost_price');
+ok('  and it keeps the existing barcode', r.updates[0].draft.barcode === '6001234567890');
+ok('  and carries the id so it UPDATEs', r.updates[0].draft.id === 'p1');
+
+r = parseProductSheet([H, ['Towel','Large','SK1','','','','','65','','']], SHELF);
+const pc = r.updates[0]?.changes.find(c => c.field === 'sell_price');
+ok('a price change is reported as one', !!pc && pc.from === 5000 && pc.to === 6500, JSON.stringify(pc));
+
+r = parseProductSheet([H, ['Towel','Large','SK1','','','','','50','','']], SHELF);
+ok('blank cells never erase: cost kept', r.alreadyOnShelf.length === 1);
+
+r = parseProductSheet([H, ['Towel','Large','SK1','','','','30','50','','']], SHELF);
+ok('blank category/brand keep their old values',
+   r.updates[0].draft.category === 'Tools' && r.updates[0].draft.brand === 'Acme',
+   JSON.stringify([r.updates[0].draft.category, r.updates[0].draft.brand]));
+
+r = parseProductSheet([H, ['Towel','Large','','6001234567890','','','30','50','','']], SHELF);
+ok('matched by barcode when the SKU is blank', r.updates.length === 1 && r.updates[0].id === 'p1');
+
+r = parseProductSheet([H, ['Towel','Large','','','','','30','50','','']], SHELF);
+ok('matched by name+variant when both are blank', r.updates.length === 1);
+
+r = parseProductSheet([H, ['Towel','Large','SK1','','','','30','50','','']],
+                      [{ ...SHELF[0], id: undefined }]);
+ok('no id on the existing row -> skip, never a blind update', r.updates.length === 0 && r.alreadyOnShelf.length === 1);
+
 console.log(fails ? `\n${fails} FAILED` : '\nall passed');
 process.exit(fails ? 1 : 0);

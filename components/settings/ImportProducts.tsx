@@ -42,11 +42,14 @@ export function ImportProducts({ open, onClose }: { open: boolean; onClose: () =
   const [progress, setProgress] = useState({ done: 0, total: 0 });
   const [failures, setFailures] = useState<{ name: string; error: string }[]>([]);
   const [created, setCreated] = useState(0);
+  const [updated, setUpdated] = useState(0);
+  const [doUpdates, setDoUpdates] = useState(false);
   const input = useRef<HTMLInputElement>(null);
 
   const reset = () => {
     setPhase('pick'); setParsed(null); setReadError(''); setFileName('');
-    setFailures([]); setCreated(0); setProgress({ done: 0, total: 0 });
+    setFailures([]); setCreated(0); setUpdated(0); setDoUpdates(false);
+    setProgress({ done: 0, total: 0 });
     if (input.current) input.current.value = '';
   };
 
@@ -66,10 +69,16 @@ export function ImportProducts({ open, onClose }: { open: boolean; onClose: () =
         parseProductSheet(
           grid,
           products.map((p) => ({
+            id: p.id,
             sku: p.sku,
             barcode: p.barcode ?? null,
             name: p.name,
             variant: p.variant,
+            category: p.category,
+            brand: p.brand,
+            cost_price: p.cost_price,
+            sell_price: p.sell_price,
+            reorder_level: p.reorder_level,
           }))
         )
       );
@@ -81,26 +90,32 @@ export function ImportProducts({ open, onClose }: { open: boolean; onClose: () =
 
   const run = async () => {
     if (!parsed) return;
+    const work = [
+      ...parsed.rows.map((r) => r.draft),
+      ...(doUpdates ? parsed.updates.map((u) => u.draft) : []),
+    ];
     setPhase('working');
-    setProgress({ done: 0, total: parsed.rows.length });
+    setProgress({ done: 0, total: work.length });
 
     const bad: { name: string; error: string }[] = [];
     let made = 0;
+    let changed = 0;
 
     // One at a time, on purpose. saveProduct creates categories and
     // brands as it goes; firing them in parallel makes two rows with
     // the same new brand race and create it twice.
-    for (const [i, r] of parsed.rows.entries()) {
-      const res = await saveProduct(r.draft, STORE.id);
-      if (res.ok) made++;
-      else bad.push({ name: r.draft.name, error: res.error ?? 'Could not be saved' });
-      setProgress({ done: i + 1, total: parsed.rows.length });
+    for (const [i, draft] of work.entries()) {
+      const res = await saveProduct(draft, STORE.id);
+      if (res.ok) draft.id ? changed++ : made++;
+      else bad.push({ name: draft.name, error: res.error ?? 'Could not be saved' });
+      setProgress({ done: i + 1, total: work.length });
     }
 
     const fresh = await fetchCatalogue();
     if (fresh.ok && fresh.products?.length) setCatalogue(fresh.products);
 
     setCreated(made);
+    setUpdated(changed);
     setFailures(bad);
     setPhase('done');
   };
@@ -182,6 +197,52 @@ export function ImportProducts({ open, onClose }: { open: boolean; onClose: () =
             </div>
           )}
 
+          {parsed.updates.length > 0 && (
+            <div className="rounded-lg border border-line p-3.5">
+              <label className="flex items-start gap-2.5 cursor-pointer">
+                <input
+                  type="checkbox"
+                  className="mt-0.5"
+                  checked={doUpdates}
+                  onChange={(e) => setDoUpdates(e.target.checked)}
+                />
+                <span>
+                  <span className="block text-sm font-medium">
+                    Also update {parsed.updates.length}{' '}
+                    {parsed.updates.length === 1 ? 'product' : 'products'} already here
+                  </span>
+                  <span className="block text-xs text-faint mt-0.5">
+                    A blank cell never erases what is already saved.
+                  </span>
+                </span>
+              </label>
+
+              {(() => {
+                const priced = parsed.updates.filter((u) =>
+                  u.changes.some((c) => c.field === 'sell_price')
+                );
+                return priced.length > 0 ? (
+                  <div className="mt-3 rounded border border-warn bg-warn-soft p-2.5">
+                    <div className="text-sm text-warn font-medium">
+                      {priced.length} selling {priced.length === 1 ? 'price changes' : 'prices change'}
+                    </div>
+                    <ul className="text-xs text-dim mt-1 space-y-0.5 max-h-28 overflow-y-auto">
+                      {priced.slice(0, 25).map((u) => {
+                        const c = u.changes.find((x) => x.field === 'sell_price')!;
+                        return (
+                          <li key={u.row}>
+                            {u.name} — <span className="num">{money(Number(c.from ?? 0))}</span> →{' '}
+                            <span className="num text-ink">{money(Number(c.to))}</span>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </div>
+                ) : null;
+              })()}
+            </div>
+          )}
+
           {parsed.alreadyOnShelf.length > 0 && (
             <p className="text-xs text-faint">
               {parsed.alreadyOnShelf.length} already on the shelf and skipped
@@ -238,8 +299,13 @@ export function ImportProducts({ open, onClose }: { open: boolean; onClose: () =
 
           <div className="flex gap-2 justify-end">
             <button className="btn-ghost" onClick={reset}>Choose another file</button>
-            <button className="btn-primary" disabled={blocked || parsed.rows.length === 0} onClick={() => void run()}>
-              <FileSpreadsheet size={15} /> Import {parsed.rows.length}
+            <button
+              className="btn-primary"
+              disabled={blocked || parsed.rows.length + (doUpdates ? parsed.updates.length : 0) === 0}
+              onClick={() => void run()}
+            >
+              <FileSpreadsheet size={15} /> Import{' '}
+              {parsed.rows.length + (doUpdates ? parsed.updates.length : 0)}
             </button>
           </div>
         </div>
@@ -261,6 +327,7 @@ export function ImportProducts({ open, onClose }: { open: boolean; onClose: () =
             <CheckCircle2 size={17} />
             <span className="font-medium">
               {created} {created === 1 ? 'product' : 'products'} added
+              {updated > 0 && `, ${updated} updated`}
             </span>
           </div>
 

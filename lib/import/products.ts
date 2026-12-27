@@ -55,6 +55,26 @@ export interface ParsedImport {
   /** Already on the shelf. Skipped rather than refused, so a file can
    *  be imported again after a partial run without being edited. */
   alreadyOnShelf: { row: number; name: string; reason: string }[];
+  /** Already here AND the sheet carries something different. Written
+   *  only if the person asks for updates. */
+  updates: ImportUpdate[];
+}
+
+export interface FieldChange {
+  field: 'cost_price' | 'sell_price' | 'reorder_level' | 'barcode' | 'category' | 'brand' | 'variant';
+  from: string | number | null;
+  to: string | number;
+}
+
+export interface ImportUpdate {
+  row: number;
+  id: string;
+  name: string;
+  /** The existing product with the sheet's values merged over it. A
+   *  blank cell never erases what is already there — the shop filling
+   *  in cost prices must not wipe the barcodes it entered last week. */
+  draft: ProductDraft;
+  changes: FieldChange[];
 }
 
 /** The marker the template puts in its two sample rows. Left in the
@@ -135,13 +155,28 @@ function mapHeaders(header: string[]): { map: Partial<Record<Field, number>>; ig
  * is written, because half an import is worse than none: the shop
  * cannot tell which half landed.
  */
+/** What an import needs to know about a product that is already here. */
+export interface ExistingProduct {
+  id?: string;
+  sku: string;
+  barcode: string | null;
+  name: string;
+  variant?: string;
+  category?: string;
+  brand?: string;
+  cost_price?: number;
+  sell_price?: number;
+  reorder_level?: number;
+}
+
 export function parseProductSheet(
   cells: (string | number)[][],
-  existing: { sku: string; barcode: string | null; name: string; variant?: string }[] = []
+  existing: ExistingProduct[] = []
 ): ParsedImport {
   const errors: ImportIssue[] = [];
   const rows: ImportRow[] = [];
   const alreadyOnShelf: ParsedImport['alreadyOnShelf'] = [];
+  const updates: ImportUpdate[] = [];
   let examplesSkipped = 0;
 
   const nonEmpty = cells.filter((r) => r.some((c) => String(c ?? '').trim() !== ''));
@@ -152,6 +187,7 @@ export function parseProductSheet(
       ignoredColumns: [],
       examplesSkipped: 0,
       alreadyOnShelf: [],
+      updates: [],
     };
   }
 
@@ -167,7 +203,10 @@ export function parseProductSheet(
     }
   }
   if (errors.length) {
-    return { rows: [], errors, ignoredColumns: ignored, examplesSkipped: 0, alreadyOnShelf: [] };
+    return {
+      rows: [], errors, ignoredColumns: ignored,
+      examplesSkipped: 0, alreadyOnShelf: [], updates: [],
+    };
   }
 
   const get = (r: (string | number)[], f: Field): string => {
@@ -181,11 +220,17 @@ export function parseProductSheet(
   // and the second scan would be ambiguous forever.
   const seenSku = new Map<string, number>();
   const seenBarcode = new Map<string, number>();
-  const haveSku = new Set(existing.map((p) => p.sku.trim().toLowerCase()).filter(Boolean));
-  const haveBarcode = new Set(existing.map((p) => (p.barcode ?? '').trim()).filter(Boolean));
-  const haveName = new Set(
-    existing.map((p) => `${p.name} ${p.variant ?? ''}`.trim().toLowerCase()).filter(Boolean)
-  );
+  const bySku = new Map<string, ExistingProduct>();
+  const byBarcode = new Map<string, ExistingProduct>();
+  const byName = new Map<string, ExistingProduct>();
+  for (const p of existing) {
+    const k = p.sku.trim().toLowerCase();
+    if (k) bySku.set(k, p);
+    const b = (p.barcode ?? '').trim();
+    if (b) byBarcode.set(b, p);
+    const n = `${p.name} ${p.variant ?? ''}`.trim().toLowerCase();
+    if (n) byName.set(n, p);
+  }
 
   nonEmpty.slice(1).forEach((r, i) => {
     const row = i + 2; // header is row 1, as Excel numbers it
@@ -238,15 +283,7 @@ export function parseProductSheet(
         return;
       }
       seenSku.set(key, row);
-      if (haveSku.has(key)) {
-        // Not an error. Importing the same file twice after a partial
-        // run is the normal way to recover, and refusing the whole
-        // file would mean editing it by hand first.
-        alreadyOnShelf.push({ row, name, reason: `SKU ${sku}` });
-        return;
-      }
     }
-
     if (bc.value) {
       if (seenBarcode.has(bc.value)) {
         errors.push({
@@ -257,17 +294,6 @@ export function parseProductSheet(
         return;
       }
       seenBarcode.set(bc.value, row);
-      if (haveBarcode.has(bc.value)) {
-        alreadyOnShelf.push({ row, name, reason: `barcode ${bc.value}` });
-        return;
-      }
-    }
-
-    // Nothing unique to match on — a product with no SKU and no
-    // barcode is recognised by what it is called.
-    if (haveName.has(`${name} ${get(r, 'variant')}`.trim().toLowerCase())) {
-      alreadyOnShelf.push({ row, name, reason: 'same name' });
-      return;
     }
 
     const num = (f: Field) => {
@@ -276,6 +302,62 @@ export function parseProductSheet(
       const n = Number(v.replace(/[\s\u00a0]/g, ''));
       return Number.isFinite(n) && n >= 0 ? Math.round(n) : 0;
     };
+
+    // ── is this product already here? ────────────────────────────
+    // SKU, then barcode, then what it is called. Matching once and
+    // reusing the answer is what lets the same file be imported again
+    // after a part-finished run, and what makes updates possible.
+    const variantCell = get(r, 'variant');
+    const found =
+      (sku ? bySku.get(sku.toLowerCase()) : undefined) ??
+      (bc.value ? byBarcode.get(bc.value) : undefined) ??
+      byName.get(`${name} ${variantCell}`.trim().toLowerCase());
+
+    if (found) {
+      const reason = sku && bySku.has(sku.toLowerCase())
+        ? `SKU ${sku}`
+        : bc.value && byBarcode.has(bc.value)
+          ? `barcode ${bc.value}`
+          : 'same name';
+
+      if (!found.id) {
+        alreadyOnShelf.push({ row, name, reason });
+        return;
+      }
+
+      // A blank cell means "I did not fill this in", never "erase it".
+      // The shop adding cost prices this week must not wipe the
+      // barcodes it scanned last week.
+      const merged: ProductDraft = {
+        id: found.id,
+        name,
+        variant: variantCell || found.variant || '',
+        sku: sku || found.sku || '',
+        barcode: bc.value || found.barcode || '',
+        category: get(r, 'category') || found.category || '',
+        brand: get(r, 'brand') || found.brand || '',
+        cost_price: costRaw === '' ? (found.cost_price ?? 0) : cost,
+        sell_price: sell,
+        reorder_level: get(r, 'reorder') === '' ? (found.reorder_level ?? 0) : num('reorder'),
+      };
+
+      const changes: FieldChange[] = [];
+      const note = (field: FieldChange['field'], from: string | number | null | undefined, to: string | number) => {
+        const a = from ?? '';
+        if (String(a) !== String(to) && to !== '') changes.push({ field, from: a === '' ? null : a, to });
+      };
+      note('sell_price', found.sell_price, merged.sell_price);
+      note('cost_price', found.cost_price, merged.cost_price);
+      note('reorder_level', found.reorder_level, merged.reorder_level);
+      note('barcode', found.barcode ?? '', merged.barcode);
+      note('category', found.category, merged.category);
+      note('brand', found.brand, merged.brand);
+      note('variant', found.variant, merged.variant);
+
+      if (changes.length) updates.push({ row, id: found.id, name, draft: merged, changes });
+      else alreadyOnShelf.push({ row, name, reason });
+      return;
+    }
 
     rows.push({
       row,
@@ -295,7 +377,7 @@ export function parseProductSheet(
     });
   });
 
-  return { rows, errors, ignoredColumns: ignored, examplesSkipped, alreadyOnShelf };
+  return { rows, errors, ignoredColumns: ignored, examplesSkipped, alreadyOnShelf, updates };
 }
 
 /** The template's headings, in order. Also what the download is built from. */
